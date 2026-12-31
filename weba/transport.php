@@ -1,12 +1,31 @@
 <?php
 // Loaded by the authenticated Web A bridge only. Files travel separately over TLS.
+function lc_decode_transport_packet(string $encoded): string|false {
+    $clean = strtr(trim($encoded), '-_', '+/');
+    $pad = strlen($clean) % 4;
+    if ($pad !== 0) {
+        $clean .= str_repeat('=', 4 - $pad);
+    }
+    return base64_decode($clean, true);
+}
+
 function lc_open_transport(): void {
+    // Prevent zlib/gzip output compression from altering encrypted binary responses.
+    @ini_set('zlib.output_compression', '0');
+    if (function_exists('apache_setenv')) {
+        @apache_setenv('no-gzip', '1');
+    }
+
     try {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !isset($_SESSION['lc_box_pair'])
             || !function_exists('sodium_crypto_box_open')) {
             throw new RuntimeException();
         }
-        if (isset($_FILES['lc_packet'])) {
+        if (isset($_POST['lc_packet_b64']) && is_string($_POST['lc_packet_b64'])) {
+            $packet = lc_decode_transport_packet($_POST['lc_packet_b64']);
+        } elseif (isset($_POST['lc_packet']) && is_string($_POST['lc_packet'])) {
+            $packet = lc_decode_transport_packet($_POST['lc_packet']);
+        } elseif (isset($_FILES['lc_packet'])) {
             $file = $_FILES['lc_packet'];
             if ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) {
                 throw new RuntimeException();
@@ -14,7 +33,15 @@ function lc_open_transport(): void {
             $packet = file_get_contents($file['tmp_name']);
             unset($_FILES['lc_packet']);
         } else {
-            $packet = file_get_contents('php://input');
+            $raw = file_get_contents('php://input');
+            if (is_string($raw) && str_starts_with($raw, '{')) {
+                $envelope = json_decode($raw, true);
+                $packet = is_array($envelope) && isset($envelope['lc_packet']) && is_string($envelope['lc_packet'])
+                    ? lc_decode_transport_packet($envelope['lc_packet'])
+                    : false;
+            } else {
+                $packet = $raw;
+            }
         }
         if (!$packet || strlen($packet) < 72 || $packet[32] !== "\0") throw new RuntimeException();
         $client = substr($packet, 0, 32);
@@ -50,6 +77,10 @@ function lc_open_transport(): void {
         http_response_code(400);
         exit;
     }
+
+    header('Content-Type: application/octet-stream');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: private, no-store, no-transform');
 
     // Do not allow downstream handlers to flush plaintext or disable the wrapper.
     ob_start(static function ($output) use ($pair) {
