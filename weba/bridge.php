@@ -16,6 +16,10 @@ if (!Auth::isLoggedIn() || !($u = Auth::getCurrentUser())
     exit;
 }
 
+if (($_GET['action'] ?? '') !== 'upload') {
+    require_once __DIR__ . '/transport.php';
+    lc_open_transport();
+}
 define('LC_WEBA_REQUEST', true);
 $action = (string) ($_GET['action'] ?? '');
 

@@ -8,7 +8,7 @@ require_once __DIR__ . '/../includes/chat_functions.php';
 header('Content-Type: application/json; charset=utf-8');
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $who = (int) $u['user_id'];
-$input = $_POST ?: (json_decode(file_get_contents('php://input'), true) ?: []);
+$input = $_POST ?: (json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true) ?: []);
 
 function kq($sql, ...$params) {
     global $conn;

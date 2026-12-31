@@ -1,9 +1,13 @@
+import { protectRequest } from './transport';
+
 // One event cursor per authenticated account, shared by the main and chat windows.
 const clients = new Map<MessagePort, { visible: boolean; seen: number }>();
 let cursor: number | undefined;
 let endpoint = '';
 let account = '';
 let token = '';
+let transportKey = '';
+let clock = 0;
 let running = false;
 let timer = 0;
 let failures = 0;
@@ -62,7 +66,11 @@ async function poll() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25000);
   try {
-    const res = await fetch(url, {
+    const exchange = protectRequest({
+      token, user_id: Number(account), transport_key: transportKey, transport_clock: clock,
+    }, url.searchParams, 'GET');
+    const res = await fetch(endpoint, {
+      method: 'POST', body: exchange.body,
       headers: { 'X-Liquid-Account': account, 'X-Dialog-Token': token },
       cache: 'no-store', credentials: 'same-origin', signal: controller.signal,
     });
@@ -72,7 +80,7 @@ async function poll() {
       return;
     }
     if (!res.ok) throw new Error();
-    const data = await res.json();
+    const data = await (await exchange.open(res)).json();
     if (data.success === false) throw new Error();
     const events = Array.isArray(data.events) ? data.events : [];
     cursor = Math.max(cursor || 0, Number(data.last_event_id || 0), ...events.map((e: any) => Number(e.event_id || 0)));
@@ -96,6 +104,8 @@ function connect(port: MessagePort) {
       if (account && account !== data.account) return;
       account = data.account;
       token = data.token;
+      transportKey = data.transportKey;
+      clock = data.clock;
       endpoint = new URL('./bridge.php', self.location.href).href;
     }
     if (!account) return;

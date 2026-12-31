@@ -151,7 +151,8 @@
     "opus-recorder": "github:Ajaxy/opus-recorder#116830a94120baad5ac60ac060c2ecd032b6107b",
     "parse5": "8.1.1",
     "qr-code-styling": "^1.9.2",
-    "temml": "^0.14.1"
+    "temml": "^0.14.1",
+    "tweetnacl": "1.0.3"
   },
   "browserslist": [
     "baseline widely available"

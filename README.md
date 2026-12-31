@@ -31,7 +31,7 @@ Two shared speech packs cover Persian and English, Turkish and Azerbaijani. The 
 ### Install or upgrade
 
 1. Download **LiquidChat-v1.0.0.zip** from [Releases](https://github.com/pooriyayt/liquid-messenger/releases/tag/v1.0.0). GitHub's automatic source archives omit the compiled client and models.
-2. Prepare an empty MySQL or MariaDB database and a dedicated database user. Use PHP 8.2+ with mysqli, OpenSSL, mbstring, fileinfo, cURL, DOM and GD or Imagick. Enable Apache rewrite and .htaccess overrides or configure equivalent rules.
+2. Prepare an empty MySQL or MariaDB database and a dedicated database user. Use PHP 8.2+ with mysqli, Sodium, OpenSSL, mbstring, fileinfo, cURL, DOM and GD or Imagick. Enable Apache rewrite and .htaccess overrides or configure equivalent rules.
 3. Extract at the HTTPS site root. Restrict access during setup. Grant PHP write access to includes, storage, uploads and logs. Visit /install.php over HTTPS and enter the database and first account details. At a trusted TLS proxy, set the HTTPS flag for PHP and protect the upstream connection. Block direct HTTP access to the origin.
 4. Deny public access to the installer, SQL, configuration, private directories and backups. Back up includes/config.php securely and separately from the database. Sign in and open /weba/ or /chat?classic=1.
 
@@ -42,6 +42,8 @@ Two shared speech packs cover Persian and English, Turkish and Azerbaijani. The 
 The [sequence diagram](#architecture) follows a Web A message through the PHP bridge and event polling.
 
 - **Transport.** HTTPS with a trusted certificate encrypts the request in the browser. An ISP can normally observe traffic timing, volume and destination information but cannot read the body. TLS ends at your HTTPS endpoint. The server, its administrators and any TLS-terminating proxy can access plaintext. There is no end-to-end encryption.
+- **Web A message protection.** After login, PHP creates a Sodium key pair for the session and provides its public key over authenticated HTTPS. The browser uses TweetNaCl `box` with a fresh ephemeral key pair for each bridge exchange. Requests and responses use authenticated encryption (X25519, XSalsa20, Poly1305). The server checks request time and rejects duplicate keys within the acceptance window. PHP decrypts each request and encrypts its response. This is separate from APP_ENC_KEY. See [client](web-a/src/api/liquid/transport.ts) and [server](weba/transport.php).
+- **Limits.** The extra layer protects Web A bridge message bodies, conversation queries and sync events. Classic, sign-in, session bootstrap, cookies, headers and separate file transfers still depend on TLS. Never serve JavaScript or bootstrap keys over HTTP. An active attacker able to substitute either can defeat this layer. It does not protect against a compromised server or browser. Use a valid certificate even on private networks. Update the PHP and client files together, enable PHP Sodium and reload open tabs.
 - **Identity.** [Authentication](includes/auth.php) uses PHP password hashing and renews the session ID at login. The [Web A bridge](weba/bridge.php) checks the session, account and dialog token. Other endpoints have their own access checks.
 - **Storage.** Each fresh installation generates an independent 32-byte random APP_ENC_KEY stored as Base64. The [main send path](api/main.php) stores v2 message bodies using [AES-256-GCM](includes/encryption.php) with a random 12-byte IV and an authentication tag. The server decrypts messages for delivery. The key protects storage and is never needed by the browser. Routing data, times, events, older records and backups remain sensitive.
 - **Files.** [Uploads](api/upload.php) use the LENC format with AES-256-CTR for range reads. CTR alone does not authenticate file contents. Treat signed [download URLs](api/file.php) as private. The updated upload path rejects encryption failures.
@@ -84,7 +86,7 @@ The [sequence diagram](#architecture) follows a Web A message through the PHP br
 
 ۱. از [صفحهٔ انتشار](https://github.com/pooriyayt/liquid-messenger/releases/tag/v1.0.0) بستهٔ آمادهٔ **LiquidChat-v1.0.0.zip** را بگیرید. آرشیو خودکار سورس گیت‌هاب شامل همهٔ فایل‌های اجرایی و مدل‌ها نیست.
 
-۲. برای نصب تازه، یک دیتابیس خالی MySQL یا MariaDB و یک کاربر اختصاصی بسازید. از PHP 8.2 یا جدیدتر با mysqli، OpenSSL، mbstring، fileinfo، cURL، DOM و GD یا Imagick استفاده کنید. روی Apache پشتیبانی از rewrite و فایل‌های htaccess را فعال کنید.
+۲. برای نصب تازه، یک دیتابیس خالی MySQL یا MariaDB و یک کاربر اختصاصی بسازید. از PHP 8.2 یا جدیدتر با mysqli، Sodium، OpenSSL، mbstring، fileinfo، cURL، DOM و GD یا Imagick استفاده کنید. روی Apache پشتیبانی از rewrite و فایل‌های htaccess را فعال کنید.
 
 ۳. فایل‌ها را در ریشهٔ سایت HTTPS استخراج کنید. دسترسی نوشتن برای پوشه‌های includes، storage، logs و uploads را طبق بررسی نصب‌کننده تنظیم کنید. تا پایان نصب دسترسی عمومی را محدود کنید. صفحهٔ `/install.php` را باز کنید و مشخصات دیتابیس را وارد کنید.
 
@@ -105,17 +107,19 @@ sequenceDiagram
     participant P as PHP bridge
     participant D as MariaDB / MySQL
     participant B as Recipient browser
-    A->>P: HTTPS + session cookie + account + dialog token
+    P-->>A: Session public key over HTTPS
+    A->>P: Authenticated ciphertext over HTTPS
+    P->>P: Open request and reject replays
     P->>P: Check session and request context
     P->>P: Encrypt message body on server
     P->>D: Store encrypted_content and routing metadata
     B->>P: Poll sync_events with cursor
     P->>D: Read events scoped to user
-    P-->>B: Events and cursor
+    P-->>B: Encrypted events and cursor over HTTPS
     B->>P: Fetch conversation
     P->>D: Read permitted messages
     P->>P: Decrypt on server
-    P-->>B: Message content over HTTPS
+    P-->>B: Encrypted message response over HTTPS
 ```
 
 <div dir="rtl">
@@ -123,6 +127,10 @@ sequenceDiagram
 ### مرزهای امنیتی
 
 در اتصال HTTPS با گواهی معتبر، مرورگر محتوای درخواست را پیش از خروج از دستگاه رمز می‌کند. اپراتور معمولاً زمان، حجم و اطلاعاتی از مقصد اتصال را می‌بیند. محتوای پیام برایش خوانا نیست. هر پروکسی که اتصال TLS را باز می‌کند به محتوا دسترسی دارد.
+
+**لایهٔ اضافهٔ Web A** پس از ورود، سرور با Sodium یک جفت کلید برای نشست می‌سازد. مرورگر کلید عمومی را از طریق HTTPS می‌گیرد و برای هر درخواست، یک جفت کلید موقت تازه می‌سازد. [کلاینت](web-a/src/api/liquid/transport.ts) با TweetNaCl و [درگاه PHP](weba/transport.php) با Sodium از سازوکار box برای رمزنگاری و بررسی اصالت داده استفاده می‌کنند. سرور درخواست را باز می‌کند، زمان و تکراری نبودن آن را بررسی می‌کند و پاسخ را برای همان درخواست رمز می‌کند.
+
+این لایه متن پیام‌ها، درخواست‌های گفتگو و رویدادهای همگام‌سازی Web A را پوشش می‌دهد. رابط کلاسیک، فرم ورود، دریافت کلید عمومی، کوکی‌ها، هدرها و انتقال جداگانهٔ فایل همچنان به TLS وابسته‌اند. اگر مهاجم بتواند کد صفحه یا کلید عمومی اولیه را عوض کند، حفاظت این لایه را هم می‌تواند بی‌اثر کند. استفاده از HTTPS معتبر الزامی است. هنگام ارتقا، افزونهٔ Sodium را فعال کنید، کلاینت و بک‌اند را با هم به‌روزرسانی کنید و تب‌های قبلی را دوباره بارگذاری کنید.
 
 در هر نصب تازه، نصب‌کننده با تابع random_bytes یک کلید تصادفی ۳۲ بایتی تولید می‌کند و آن را با قالب Base64 در includes/config.php نگه می‌دارد. این کلید برای ذخیره‌سازی روی سرور است. مرورگر برای برقراری HTTPS به آن نیاز ندارد.
 

@@ -1,3 +1,5 @@
+import { protectRequest } from './transport';
+
 // Authenticated PHP/MySQL HTTP transport for Liquid Chat Web A.
 
 export type LiquidSessionInfo = {
@@ -9,6 +11,8 @@ export type LiquidSessionInfo = {
   emoji_status?: string;
   offset: number;
   token: string;
+  transport_key: string;
+  transport_clock: number;
   max_upload_bytes: number;
   settings: {
     last_seen_privacy: string;
@@ -72,6 +76,10 @@ async function loadSession(): Promise<LiquidSessionInfo> {
     throw new LiquidApiError(data?.message || 'Unable to load session', res.status, data?.error);
   }
 
+  if (!data.transport_key || !Number.isFinite(data.transport_time)) {
+    throw new LiquidApiError('Encrypted transport unavailable', 503, 'TRANSPORT_REQUIRED');
+  }
+  data.transport_clock = data.transport_time * 1000 - Date.now();
   currentSession = data as LiquidSessionInfo;
   return currentSession;
 }
@@ -103,14 +111,9 @@ export async function bridgeFetch<T = any>(
     'X-Dialog-Token': session.token,
   };
 
-  let body: BodyInit | undefined;
   const method = options.method || (options.body !== undefined ? 'POST' : 'GET');
-  if (options.body instanceof FormData) {
-    body = options.body;
-  } else if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    body = JSON.stringify(options.body);
-  }
+  const exchange = protectRequest(session, params, method, options.body);
+  const { body } = exchange;
 
   let res: Response;
   try {
@@ -118,18 +121,19 @@ export async function bridgeFetch<T = any>(
       const form = body;
       res = await new Promise<Response>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open(method, './bridge.php?' + params.toString());
+        xhr.open('POST', './bridge.php');
+        xhr.responseType = 'arraybuffer';
         Object.entries(headers).forEach(([key, value]) => xhr.setRequestHeader(key, value));
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable) options.progress!(Math.min(99, Math.round(e.loaded * 100 / e.total)));
         };
         xhr.timeout = 180000;
         xhr.onerror = xhr.ontimeout = xhr.onabort = () => reject(new Error('Upload interrupted'));
-        xhr.onload = () => resolve(new Response(xhr.responseText, { status: xhr.status }));
+        xhr.onload = () => resolve(new Response(xhr.response, { status: xhr.status }));
         xhr.send(form);
       });
-    } else res = await fetch(`./bridge.php?${params.toString()}`, {
-      method,
+    } else res = await fetch('./bridge.php', {
+      method: 'POST',
       headers,
       body,
       credentials: 'same-origin',
@@ -151,6 +155,7 @@ export async function bridgeFetch<T = any>(
     throw new LiquidApiError('Session expired', 401, 'SESSION_CHANGED');
   }
 
+  res = await exchange.open(res);
   if (options.asMedia && res.ok && /^(image|video)\//.test(res.headers.get('content-type') || '')) {
     return await res.blob() as T;
   }

@@ -67,6 +67,7 @@ $phpOk = version_compare($phpVersion, '8.2.0', '>=');
 $extMysqli = extension_loaded('mysqli');
 $extPdo = extension_loaded('pdo_mysql');
 $extMbstring = extension_loaded('mbstring');
+$extSodium = function_exists('sodium_crypto_box_open');
 $extOpenssl = extension_loaded('openssl');
 $extCurl = extension_loaded('curl');
 $extGd = extension_loaded('gd') || extension_loaded('imagick');
@@ -79,7 +80,7 @@ $writableDirs = [
     'logs'     => is_writable(__DIR__ . '/logs')
 ];
 
-$allReqsPassed = $phpOk && $extMysqli && $extMbstring && $extOpenssl && $extCurl && $extGd && $extJson &&
+$allReqsPassed = $phpOk && $extMysqli && $extMbstring && $extSodium && $extOpenssl && $extCurl && $extGd && $extJson &&
                  $writableDirs['includes'] && $writableDirs['uploads'] && $writableDirs['storage'];
 
 $errorMsg = '';
@@ -543,6 +544,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isLocked) {
       <div class="check-item">
         <span>افزونه رمزنگاری OpenSSL:</span>
         <span class="badge <?php echo $extOpenssl ? 'badge-ok' : 'badge-fail'; ?>"><?php echo $extOpenssl ? 'فعال / OK' : 'غیرفعال / Missing'; ?></span>
+      </div>
+      <div class="check-item">
+        <span>افزونه رمزنگاری Sodium:</span>
+        <span class="badge <?php echo $extSodium ? 'badge-ok' : 'badge-fail'; ?>"><?php echo $extSodium ? 'فعال / OK' : 'غیرفعال / Missing'; ?></span>
       </div>
       <div class="check-item">
         <span>افزونه cURL و MBString:</span>

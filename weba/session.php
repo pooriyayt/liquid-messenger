@@ -12,6 +12,12 @@ if (!Auth::isLoggedIn() || !($u = Auth::getCurrentUser())) {
     exit;
 }
 
+if (!function_exists('sodium_crypto_box_keypair')) {
+    http_response_code(503);
+    echo json_encode(['success' => false, 'message' => 'Enable PHP Sodium to use encrypted Web A messaging.']);
+    exit;
+}
+$_SESSION['lc_box_pair'] ??= sodium_crypto_box_keypair();
 $_SESSION['lc_dialog_csrf'] ??= bin2hex(random_bytes(32));
 
 $migrationFile = __DIR__ . '/migration.php';
@@ -54,6 +60,8 @@ echo json_encode([
     'profile_pic' => (string) ($u['profile_pic'] ?? 'default.png'),
     'emoji_status' => $emojiStatus,
     'offset' => $offset,
+    'transport_key' => base64_encode(sodium_crypto_box_publickey($_SESSION['lc_box_pair'])),
+    'transport_time' => time(),
     'token' => $_SESSION['lc_dialog_csrf'],
     'max_upload_bytes' => defined('MAX_UPLOAD_BYTES') ? (int) MAX_UPLOAD_BYTES : (100 * 1024 * 1024),
     'settings' => [

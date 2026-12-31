@@ -71,7 +71,7 @@ function startNetwork() {
       errorStreak = data.broken ? 1 : 0;
       data.events?.forEach((event: any) => handleEvent(event, session.user_id));
     };
-    port.postMessage({ account, token: session.token, visible: !document.hidden });
+    port.postMessage({ account, token: session.token, transportKey: session.transport_key, clock: session.transport_clock, visible: !document.hidden });
     heartbeat = window.setInterval(() => port?.postMessage({ visible: !document.hidden }), 30000);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);

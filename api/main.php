@@ -28,7 +28,7 @@ switch ($action) {
         $userId = (int) $currentUser['user_id'];
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $data = json_decode(file_get_contents('php://input'), true);
+            $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
             if (!is_array($data)) {
                 echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
                 exit;
@@ -167,7 +167,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $postData = json_decode(file_get_contents('php://input'), true);
+        $postData = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($postData)) {
             $postData = $_POST;
         }
@@ -231,7 +231,7 @@ switch ($action) {
         }
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
-        $postData = json_decode(file_get_contents('php://input'), true);
+        $postData = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($postData)) {
             $postData = $_POST;
         }
@@ -266,7 +266,7 @@ switch ($action) {
         ensureReactionSchema($conn);
 
         // Get request data
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
 
         // Check if message_id and reaction are provided
         if (!isset($data['message_id']) || !is_numeric($data['message_id']) || !isset($data['reaction'])) {
@@ -453,7 +453,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -584,7 +584,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -694,7 +694,7 @@ switch ($action) {
             } elseif (empty($_SESSION['lc_dialog_csrf']) || !hash_equals($_SESSION['lc_dialog_csrf'], $_SERVER['HTTP_X_DIALOG_TOKEN'] ?? '')) {
                 http_response_code(403);
             } else {
-                $payload = json_decode(file_get_contents('php://input'), true);
+                $payload = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
                 echo json_encode(lc_dialog_save($conn, $uid, is_array($payload) ? $payload : []));
                 exit;
             }
@@ -780,7 +780,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -821,7 +821,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -885,7 +885,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -982,7 +982,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data) || !isset($data['message_id']) || !is_numeric($data['message_id'])) {
             echo json_encode(['success' => false, 'message' => 'Missing or invalid message_id']);
             exit;
@@ -1139,7 +1139,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data) || empty($data['action'])) {
             echo json_encode(['success' => false, 'message' => 'Invalid request']);
             exit;
@@ -1224,7 +1224,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -1288,7 +1288,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -1472,7 +1472,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -1848,7 +1848,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -1982,7 +1982,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -2039,7 +2039,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data) || empty($data['groupUsername'])) {
             echo json_encode(['success' => false, 'message' => 'Missing group username']);
             exit;
@@ -2099,7 +2099,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -2153,7 +2153,7 @@ switch ($action) {
 
         ensureConversationReadSchema($conn);
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -3214,7 +3214,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -3258,7 +3258,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -3458,7 +3458,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data) || empty($data['endpoint'])) {
             echo json_encode(['success' => false, 'message' => 'Invalid subscription payload']);
             exit;
@@ -3487,7 +3487,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (is_array($data) && !empty($data['endpoint'])) {
             $ok = removePushSubscription($userId, $data['endpoint'], $conn);
             echo json_encode(['success' => $ok ? true : false]);
@@ -3556,7 +3556,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data) || empty($data['action'])) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -3833,7 +3833,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = $lcForward ?? json_decode(file_get_contents('php://input'), true);
+        $data = $lcForward ?? json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -4549,7 +4549,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data) || empty($data['action'])) {
             echo json_encode(['success' => false, 'message' => 'Invalid request']);
             exit;
@@ -4610,7 +4610,7 @@ switch ($action) {
             exit;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -4959,7 +4959,7 @@ switch ($action) {
         }
 
         $userId = (int) $_SESSION['user_id'];
-        $rawInput = file_get_contents('php://input');
+        $rawInput = (defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input'));
         $data = json_decode($rawInput, true);
         if (!is_array($data)) {
             $data = $_POST;

@@ -14,7 +14,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: private, no-store');
 
 $meId = (int) $u['user_id'];
-$rawBody = file_get_contents('php://input');
+$rawBody = (defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input'));
 $input = json_decode($rawBody ?: '{}', true);
 if (!is_array($input)) {
     $input = $_POST;
