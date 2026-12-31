@@ -36,12 +36,48 @@ Two shared speech packs cover Persian and English, Turkish and Azerbaijani. The 
 
 ### Install or upgrade
 
-1. Download **LiquidChat-v1.0.0.zip** from [Releases](https://github.com/pooriyayt/liquid-messenger/releases/tag/v1.0.0). GitHub's automatic source archives omit the compiled client and models.
-2. Prepare an empty MySQL or MariaDB database and a dedicated database user. Use PHP 8.2+ with mysqli, Sodium, OpenSSL, mbstring, fileinfo, cURL, DOM and GD or Imagick. Enable Apache rewrite and .htaccess overrides or configure equivalent rules.
-3. Extract at the HTTPS site root. Restrict access during setup. Grant PHP write access to includes, storage, uploads and logs. Visit /install.php over HTTPS and enter the database and first account details. At a trusted TLS proxy, set the HTTPS flag for PHP and protect the upstream connection. Block direct HTTP access to the origin.
-4. Deny public access to the installer, SQL, configuration, private directories and backups. Back up includes/config.php securely and separately from the database. Sign in and open /weba/ or /chat?classic=1.
+Liquid Chat already includes **three ready-to-use installation methods** inside **LiquidChat-v1.0.0.zip** (download it from [Releases](https://github.com/pooriyayt/liquid-messenger/releases/tag/v1.0.0) — GitHub's automatic source archives omit the compiled client and speech models):
 
-**Upgrades** — Back up the database, uploads and configuration first. Keep your original APP_ENC_KEY. A new key cannot read existing ciphertext. If an older installation used a fallback key, migrate the data in an isolated environment using its original settings first. Use the [migration](LiquidChat-A-Migration.sql) if automatic migration stalls. Never rerun the fresh installer on an existing database.
+#### Option 1: Web Browser Installer (`install.php`) — Shared Hosting / cPanel / DirectAdmin
+
+1. Prepare an empty MySQL or MariaDB database and a dedicated database user. Use PHP 8.2+ with `mysqli`, `Sodium`, `OpenSSL`, `mbstring`, `fileinfo`, `cURL`, `DOM`, and `GD` or `Imagick`. Enable Apache rewrite and `.htaccess` overrides (or configure equivalent Nginx rules).
+2. Extract **LiquidChat-v1.0.0.zip** at your HTTPS site root. Restrict public access during setup and grant PHP write access to `includes`, `storage`, `uploads`, and `logs`.
+3. Visit `https://yourdomain.com/install.php` over HTTPS (the wizard requires HTTPS and rejects plain HTTP). It checks requirements, imports `database_complete.sql`, generates a 32-byte `APP_ENC_KEY` and VAPID keys, creates the first account, writes `includes/config.php` (`0600`), and locks itself with `installed.lock`.
+4. At a trusted TLS proxy, forward the HTTPS flag to PHP and protect the upstream connection; block direct HTTP access to the origin.
+
+#### Option 2: Automated Linux VPS Installer (`install.sh`)
+
+For fresh Ubuntu, Debian, CentOS, RHEL, AlmaLinux, or Rocky Linux servers, extract **LiquidChat-v1.0.0.zip** into your target web directory (e.g., `/var/www/liquid-chat`) and run:
+
+```sh
+cd /var/www/liquid-chat
+sudo bash install.sh
+```
+
+The script detects your distro, installs Nginx, PHP-FPM, MariaDB, and required extensions, creates the database and imports `database_complete.sql`, generates `APP_ENC_KEY` and VAPID keys, writes `includes/config.php` (`0600`), sets file permissions, locks the installer, and configures Nginx. Afterwards, enable HTTPS with Let's Encrypt:
+
+```sh
+sudo certbot --nginx -d yourdomain.com
+```
+
+Then visit `https://yourdomain.com/register.php` to create your first account. Note that `install.sh` refuses to run if `includes/config.php` or `installed.lock` already exists.
+
+#### Option 3: Docker & Docker Compose (`docker-compose.yml`)
+
+After extracting **LiquidChat-v1.0.0.zip**:
+
+```sh
+cd liquid-chat
+cp .env.example .env
+# Edit .env and set DB_ROOT_PASSWORD, DB_PASSWORD, and other values
+docker compose up -d
+```
+
+This starts `app` (PHP 8.2-FPM Alpine), `web` (Nginx on port `8080`), and `db` (MariaDB 10.11, initialized from `database_complete.sql`). Put an HTTPS reverse proxy (Nginx, Caddy, or Traefik) in front of port `8080`, then finish setup over HTTPS via `/install.php`.
+
+**Post-install** — Deny public access to the installer, SQL files, configuration, private directories, and backups. Back up `includes/config.php` securely and separately from the database. Sign in and open `/weba/` or `/chat?classic=1`.
+
+**Upgrades** — Back up the database, uploads and configuration first. Keep your original `APP_ENC_KEY`. A new key cannot read existing ciphertext. If an older installation used a fallback key, migrate the data in an isolated environment using its original settings first. Use the [migration](LiquidChat-A-Migration.sql) if automatic migration stalls. Never rerun the fresh installer on an existing database.
 
 ### How a message travels
 
@@ -96,17 +132,51 @@ The [sequence diagram](#architecture) follows a Web A message through the PHP br
 <a id="install"></a>
 ## نصب و ارتقا
 
-۱. از [صفحهٔ انتشار](https://github.com/pooriyayt/liquid-messenger/releases/tag/v1.0.0) بستهٔ آمادهٔ **LiquidChat-v1.0.0.zip** را بگیرید. آرشیو خودکار سورس گیت‌هاب شامل همهٔ فایل‌های اجرایی و مدل‌ها نیست.
+بستهٔ آمادهٔ **LiquidChat-v1.0.0.zip** را از [صفحهٔ انتشار](https://github.com/pooriyayt/liquid-messenger/releases/tag/v1.0.0) دریافت کنید (آرشیو خودکار سورس گیت‌هاب شامل کلاینت کامپایل‌شده و مدل‌ها نیست). پروژه به‌صورت آماده شامل **سه روش نصب** است:
 
-۲. برای نصب تازه، یک دیتابیس خالی MySQL یا MariaDB و یک کاربر اختصاصی بسازید. از PHP 8.2 یا جدیدتر با mysqli، Sodium، OpenSSL، mbstring، fileinfo، cURL، DOM و GD یا Imagick استفاده کنید. روی Apache پشتیبانی از rewrite و فایل‌های htaccess را فعال کنید.
+### روش ۱: ویزارد نصب تحت وب (`install.php`) — هاست اشتراکی، cPanel و DirectAdmin
 
-۳. فایل‌ها را در ریشهٔ سایت HTTPS استخراج کنید. دسترسی نوشتن برای پوشه‌های includes، storage، logs و uploads را طبق بررسی نصب‌کننده تنظیم کنید. تا پایان نصب دسترسی عمومی را محدود کنید. صفحهٔ `/install.php` را باز کنید و مشخصات دیتابیس را وارد کنید.
+۱. یک دیتابیس خالی MySQL یا MariaDB و یک کاربر اختصاصی بسازید. از PHP 8.2 یا جدیدتر با افزونه‌های `mysqli`، `Sodium`، `OpenSSL`، `mbstring`، `fileinfo`، `cURL`، `DOM` و `GD` یا `Imagick` استفاده کنید. روی Apache پشتیبانی از rewrite و `.htaccess` را فعال کنید (یا معادل آن را روی Nginx تنظیم کنید).
 
-اگر از پروکسی معکوس استفاده می‌کنید، وضعیت HTTPS را از تنظیمات قابل‌اعتماد وب‌سرور به PHP بدهید. مسیر پروکسی تا سرور را هم محافظت کنید و دسترسی مستقیم HTTP را ببندید.
+۲. فایل‌ها را در ریشهٔ سایت HTTPS استخراج کنید. دسترسی نوشتن برای پوشه‌های `includes`، `storage`، `logs` و `uploads` را تنظیم کنید و تا پایان نصب دسترسی عمومی را محدود نگه دارید.
 
-۴. دسترسی عمومی به نصب‌کننده، فایل‌های SQL، تنظیمات و پوشه‌های داخلی را ببندید. از کلید رمزنگاری جدا از دیتابیس بکاپ بگیرید. بعد از ورود، `/weba/` را باز کنید. برای رابط کلاسیک از `/chat?classic=1` استفاده کنید.
+۳. صفحهٔ `https://yourdomain.com/install.php` را با HTTPS باز کنید (ویزارد بدون HTTPS اجرا نمی‌شود). این صفحه پیش‌نیازها را بررسی می‌کند، `database_complete.sql` را وارد می‌کند، کلید ۳۲ بایتی `APP_ENC_KEY` و کلیدهای VAPID را می‌سازد، حساب مدیر را ایجاد می‌کند، `includes/config.php` را با دسترسی `0600` ذخیره می‌کند و با `installed.lock` قفل می‌شود.
 
-**ارتقا از نصب قبلی** ابتدا از دیتابیس، فایل‌های کاربر و تنظیمات بکاپ بگیرید. کلید قبلی را حفظ کنید. نسخهٔ عمومی به کلید معتبر ۳۲ بایتی با قالب Base64 نیاز دارد. اگر نصب قدیمی با کلید جایگزین کار می‌کرد، قبل از تغییر نسخه داده‌ها را با تنظیم قبلی در محیط جداگانه بازیابی و مهاجرت کنید. تولید کلید جدید داده‌های قدیمی را قابل خواندن نمی‌کند. اگر ارتقای خودکار ساختار دیتابیس متوقف شد، [فایل مهاجرت](LiquidChat-A-Migration.sql) را روی همان دیتابیس اجرا کنید.
+اگر از پروکسی معکوس استفاده می‌کنید، وضعیت HTTPS را از تنظیمات قابل‌اعتماد وب‌سرور به PHP بدهید، مسیر پروکسی تا سرور را محافظت کنید و دسترسی مستقیم HTTP را ببندید.
+
+### روش ۲: نصب‌کنندهٔ خودکار سرور لینوکس (`install.sh`)
+
+برای سرورهای خام Ubuntu، Debian، CentOS، RHEL، AlmaLinux و Rocky Linux، بستهٔ **LiquidChat-v1.0.0.zip** را در مسیر مورد نظر (مثلاً `/var/www/liquid-chat`) استخراج و اسکریپت زیر را اجرا کنید:
+
+```sh
+cd /var/www/liquid-chat
+sudo bash install.sh
+```
+
+این اسکریپت توزیع لینوکس را تشخیص می‌دهد، Nginx، PHP-FPM، MariaDB و افزونه‌های مورد نیاز را نصب می‌کند، دیتابیس را ساخته و `database_complete.sql` را وارد می‌کند، کلیدهای `APP_ENC_KEY` و VAPID را تولید می‌کند، `includes/config.php` را با دسترسی `0600` می‌سازد، دسترسی فایل‌ها را تنظیم و Nginx را پیکربندی کرده و نصب‌کننده را قفل می‌کند. پس از آن HTTPS را با Let's Encrypt فعال کنید:
+
+```sh
+sudo certbot --nginx -d yourdomain.com
+```
+
+سپس آدرس `https://yourdomain.com/register.php` را برای ساخت اولین حساب باز کنید. این اسکریپت در صورت وجود `includes/config.php` یا `installed.lock` روی نصب قبلی اجرا نمی‌شود.
+
+### روش ۳: استقرار با داکر (`docker-compose.yml`)
+
+پس از استخراج **LiquidChat-v1.0.0.zip**:
+
+```sh
+cd liquid-chat
+cp .env.example .env
+# در فایل .env مقادیر DB_ROOT_PASSWORD و DB_PASSWORD را تنظیم کنید
+docker compose up -d
+```
+
+این دستور سرویس‌های `app` (PHP 8.2-FPM Alpine)، `web` (Nginx روی پورت `8080`) و `db` (MariaDB 10.11 با مقداردهی اولیه از `database_complete.sql`) را اجرا می‌کند. یک پروکسی معکوس HTTPS (مثل Nginx، Caddy یا Traefik) جلوی پورت `8080` بگذارید و سپس از مسیر `/install.php` روی HTTPS نصب را کامل کنید.
+
+**پس از نصب** — دسترسی عمومی به نصب‌کننده، فایل‌های SQL، تنظیمات و پوشه‌های داخلی را ببندید. از کلید رمزنگاری (`includes/config.php`) جدا از دیتابیس بکاپ بگیرید. بعد از ورود، `/weba/` یا برای رابط کلاسیک `/chat?classic=1` را باز کنید.
+
+**ارتقا از نصب قبلی** ابتدا از دیتابیس، فایل‌های کاربر و تنظیمات بکاپ بگیرید. کلید قبلی (`APP_ENC_KEY`) را حفظ کنید. نسخهٔ عمومی به کلید معتبر ۳۲ بایتی با قالب Base64 نیاز دارد. اگر نصب قدیمی با کلید جایگزین کار می‌کرد، قبل از تغییر نسخه داده‌ها را با تنظیم قبلی در محیط جداگانه بازیابی و مهاجرت کنید. تولید کلید جدید داده‌های قدیمی را قابل خواندن نمی‌کند. اگر ارتقای خودکار ساختار دیتابیس متوقف شد، [فایل مهاجرت](LiquidChat-A-Migration.sql) را روی همان دیتابیس اجرا کنید.
 
 <a id="architecture"></a>
 ## از ارسال پیام تا دریافت آن
