@@ -1,0 +1,82 @@
+.root {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1;
+}
+
+.wrapper {
+  --y-dynamic: -14%;
+  --scroll-progress-converted: var(--scroll-progress, 0);
+  --abs-scroll-progress-converted: var(--abs-scroll-progress, 0);
+
+  position: absolute;
+  inset: 0;
+  // The phone is cut at this edge, and turning around it keeps the cut out of sight
+  transform-origin: top;
+  transform:
+    perspective(300px)
+    translate3d(
+      calc(var(--scroll-progress-converted) * -21%),
+      calc(var(--abs-scroll-progress-converted) * var(--y-dynamic)),
+      0
+    )
+    rotateY(calc(var(--scroll-progress-converted) * 40deg));
+
+  opacity: calc(1 - var(--abs-scroll-progress-converted) * 0.4);
+}
+
+.down {
+  --y-dynamic: 14%;
+
+  // Browsers round the size of a transformed element, which leaves a line under the cut at fractional sizes
+  inset-block: 1px -1px;
+  transform-origin: bottom;
+}
+
+.root :global(.reverse) {
+  --scroll-progress-converted: calc((1 - var(--scroll-progress, 0)) * -1);
+  --abs-scroll-progress-converted: calc(1 - var(--abs-scroll-progress, 0));
+}
+
+.frame {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+
+  -webkit-user-drag: none;
+}
+
+// The edges of the screen lie under the black edge of the phone, so that no gap is seen between them
+.video,
+.placeholder {
+  position: absolute;
+  z-index: 0;
+  inset-inline-start: 18%;
+  top: 0;
+
+  width: 64%;
+  height: 95%;
+  border-radius: 0 0 15% 15% / 0 0 10% 10%;
+}
+
+.down .video,
+.down .placeholder {
+  top: auto;
+  bottom: 0;
+  border-radius: 15% 15% 0 0 / 10% 10% 0 0;
+}
+
+.video {
+  object-fit: cover;
+  object-position: bottom;
+}
+
+.down .video {
+  object-position: top;
+}
+
+.placeholder {
+  --placeholder-background: #555555;
+
+  background-color: var(--placeholder-background);
+}

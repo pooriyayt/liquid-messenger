@@ -340,67 +340,102 @@ function getUser($identifier, $conn) {
  * @param mysqli $conn Database connection
  * @return array Array of matching users
  */
+function lc_is_email_like_username($value) {
+    $val = trim((string) $value);
+    if ($val === '') return false;
+    return strpos($val, '@') !== false || filter_var($val, FILTER_VALIDATE_EMAIL) !== false;
+}
+
 function searchUsers($searchTerm, $currentUserId, $conn) {
-    $term = trim($searchTerm);
+    $term = trim((string) $searchTerm);
     if ($term === '') {
         return [];
     }
     $cleanTerm = ltrim($term, '@');
-    $like = "%$term%";
-    $cleanLike = "%$cleanTerm%";
-    $users = [];
-    $seen = [];
+    if ($cleanTerm === '' || lc_is_email_like_username($cleanTerm)) {
+        return [];
+    }
+    $len = function_exists('mb_strlen') ? mb_strlen($cleanTerm, 'UTF-8') : strlen($cleanTerm);
+    $lowerClean = function_exists('mb_strtolower') ? mb_strtolower($cleanTerm, 'UTF-8') : strtolower($cleanTerm);
 
-    $stmt = $conn->prepare(
-        "SELECT user_id, username, full_name, profile_pic, status, email
-         FROM users
-         WHERE (username LIKE ? OR username LIKE ? OR full_name LIKE ? OR full_name LIKE ? OR email LIKE ?) AND user_id != ?
-         LIMIT 25"
-    );
-    if ($stmt) {
-        $stmt->bind_param("sssssi", $like, $cleanLike, $like, $cleanLike, $like, $currentUserId);
+    // Privacy guard: never dump the platform directory on 1-2 character searches.
+    // Under 3 chars only allow an exact username match.
+    if ($len < 3) {
+        $stmt = $conn->prepare(
+            "SELECT u.user_id, u.username, u.full_name, u.profile_pic, u.status, u.last_seen,
+                    us.last_seen_privacy, us.last_seen_selected, us.profile_photo_privacy,
+                    EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = u.user_id AND c.contact_user_id = ?) AS is_contact
+             FROM users u
+             LEFT JOIN user_settings us ON us.user_id = u.user_id
+             WHERE LOWER(u.username) = ? AND u.user_id != ?
+             LIMIT 1"
+        );
+        if (!$stmt) return [];
+        $stmt->bind_param("isi", $currentUserId, $lowerClean, $currentUserId);
         $stmt->execute();
-        $result = $stmt->get_result();
-        while ($row = $result->fetch_assoc()) {
-            $row = normalizeProfileRow($row);
-            unset($row['email']);
-            $users[] = $row;
-            $seen[(int) $row['user_id']] = true;
+        $res = $stmt->get_result();
+        $users = [];
+        while ($row = $res->fetch_assoc()) {
+            $users[] = lc_format_search_user_row($row, $currentUserId);
         }
         $stmt->close();
-    }
-
-    if (count($users) >= 20) {
         return $users;
     }
 
+    $prefixLike = $cleanTerm . '%';
+    $containsLike = '%' . $cleanTerm . '%';
     $stmt = $conn->prepare(
-        "SELECT user_id, username, full_name, profile_pic, status, email
-         FROM users
-         WHERE user_id != ?
-         LIMIT 200"
+        "SELECT u.user_id, u.username, u.full_name, u.profile_pic, u.status, u.last_seen,
+                us.last_seen_privacy, us.last_seen_selected, us.profile_photo_privacy,
+                EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = u.user_id AND c.contact_user_id = ?) AS is_contact
+         FROM users u
+         LEFT JOIN user_settings us ON us.user_id = u.user_id
+         WHERE u.user_id != ?
+           AND (
+             LOWER(u.username) = ?
+             OR u.username LIKE ?
+             OR u.full_name LIKE ?
+           )
+           AND u.username NOT LIKE '%@%'
+         ORDER BY
+           CASE
+             WHEN LOWER(u.username) = ? THEN 0
+             WHEN LOWER(u.username) LIKE LOWER(?) THEN 1
+             WHEN LOWER(u.full_name) LIKE LOWER(?) THEN 2
+             ELSE 3
+           END,
+           LENGTH(u.username) ASC,
+           u.username ASC
+         LIMIT 12"
     );
-    $stmt->bind_param("i", $currentUserId);
+    if (!$stmt) return [];
+    $stmt->bind_param("iissssss", $currentUserId, $currentUserId, $lowerClean, $prefixLike, $containsLike, $lowerClean, $prefixLike, $prefixLike);
     $stmt->execute();
     $result = $stmt->get_result();
+    $users = [];
     while ($row = $result->fetch_assoc()) {
-        $userId = (int) $row['user_id'];
-        if (isset($seen[$userId])) {
-            continue;
-        }
-        $row = normalizeProfileRow($row);
-        $haystack = strtolower(($row['full_name'] ?? '') . ' ' . ($row['username'] ?? '') . ' ' . ($row['email'] ?? ''));
-        if (strpos($haystack, strtolower($term)) !== false || ($cleanTerm !== '' && strpos($haystack, strtolower($cleanTerm)) !== false)) {
-            unset($row['email']);
-            $users[] = $row;
-            $seen[$userId] = true;
-            if (count($users) >= 20) {
-                break;
-            }
-        }
+        $users[] = lc_format_search_user_row($row, $currentUserId);
     }
-
+    $stmt->close();
     return $users;
+}
+
+function lc_format_search_user_row(array $row, int $viewerId): array {
+    $row = normalizeProfileRow($row);
+    $isContact = !empty($row['is_contact']);
+    $canSeePhoto = canViewPrivacySetting($viewerId, (int) $row['user_id'], $row['profile_photo_privacy'] ?? 'everyone', $isContact);
+    $canSeeLastSeen = canViewLastSeen($viewerId, (int) $row['user_id'], $row['last_seen_privacy'] ?? 'everyone', $row['last_seen_selected'] ?? '[]', $isContact);
+    $safeUsername = lc_is_email_like_username($row['username'] ?? '') ? '' : (string) ($row['username'] ?? '');
+    return [
+        'user_id' => (int) $row['user_id'],
+        'username' => $safeUsername,
+        'full_name' => (string) ($row['full_name'] ?? ''),
+        'profile_pic' => $canSeePhoto ? ($row['profile_pic'] ?: 'default.png') : 'default.png',
+        'profile_pic_hidden' => $canSeePhoto ? 0 : 1,
+        'status' => $canSeeLastSeen ? ($row['status'] ?? 'offline') : 'offline',
+        'last_seen' => $canSeeLastSeen ? ($row['last_seen'] ?? null) : null,
+        'last_seen_hidden' => $canSeeLastSeen ? 0 : 1,
+    ];
 }
 
 /**
@@ -621,7 +656,7 @@ function getUserSettings($userId, $conn) {
                 auto_download_images_wifi, auto_download_images_mobile,
                 auto_download_videos_wifi, auto_download_videos_mobile,
                 auto_download_video_limit, cache_limit_mb, cache_thumbnails_only, fast_reaction,
-                last_seen_privacy, last_seen_selected
+                last_seen_privacy, last_seen_selected, profile_photo_privacy, bio_privacy
          FROM user_settings WHERE user_id = ?"
     );
     $stmt->bind_param("i", $userId);
@@ -647,20 +682,28 @@ function getUserSettings($userId, $conn) {
         'cache_thumbnails_only' => 0,
         'fast_reaction' => "\u{1F44D}",
         'last_seen_privacy' => 'everyone',
-        'last_seen_selected' => '[]'
+        'last_seen_selected' => '[]',
+        'profile_photo_privacy' => 'everyone',
+        'bio_privacy' => 'everyone'
     ];
 }
 
 function saveUserSettings($userId, $settings, $conn) {
     ensureUserSettingsSchema($conn);
+    $photoPrivacy = in_array($settings['profile_photo_privacy'] ?? 'everyone', ['everyone', 'contacts', 'nobody'], true)
+        ? $settings['profile_photo_privacy']
+        : 'everyone';
+    $bioPrivacy = in_array($settings['bio_privacy'] ?? 'everyone', ['everyone', 'contacts', 'nobody'], true)
+        ? $settings['bio_privacy']
+        : 'everyone';
     $stmt = $conn->prepare(
         "INSERT INTO user_settings (
             user_id, notify_enabled, notify_show_sender, notify_show_preview, notify_mode, key_sync_enabled,
             auto_download_images_wifi, auto_download_images_mobile,
             auto_download_videos_wifi, auto_download_videos_mobile,
             auto_download_video_limit, cache_limit_mb, cache_thumbnails_only, fast_reaction,
-            last_seen_privacy, last_seen_selected
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            last_seen_privacy, last_seen_selected, profile_photo_privacy, bio_privacy
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
             notify_enabled = VALUES(notify_enabled),
             notify_show_sender = VALUES(notify_show_sender),
@@ -676,10 +719,12 @@ function saveUserSettings($userId, $settings, $conn) {
             cache_thumbnails_only = VALUES(cache_thumbnails_only),
             fast_reaction = VALUES(fast_reaction),
             last_seen_privacy = VALUES(last_seen_privacy),
-            last_seen_selected = VALUES(last_seen_selected)"
+            last_seen_selected = VALUES(last_seen_selected),
+            profile_photo_privacy = VALUES(profile_photo_privacy),
+            bio_privacy = VALUES(bio_privacy)"
     );
     $stmt->bind_param(
-        "iiiisiiiiiiiisss",
+        "iiiisiiiiiiiisssss",
         $userId,
         $settings['notify_enabled'],
         $settings['notify_show_sender'],
@@ -695,7 +740,9 @@ function saveUserSettings($userId, $settings, $conn) {
         $settings['cache_thumbnails_only'],
         $settings['fast_reaction'],
         $settings['last_seen_privacy'],
-        $settings['last_seen_selected']
+        $settings['last_seen_selected'],
+        $photoPrivacy,
+        $bioPrivacy
     );
     return $stmt->execute();
 }
@@ -747,6 +794,30 @@ function ensureUserSettingsSchema($conn) {
     if (!isset($columns['notify_mode'])) {
         $conn->query("ALTER TABLE user_settings ADD COLUMN notify_mode VARCHAR(16) NOT NULL DEFAULT 'all'");
     }
+    if (!isset($columns['profile_photo_privacy'])) {
+        $conn->query("ALTER TABLE user_settings ADD COLUMN profile_photo_privacy VARCHAR(16) NOT NULL DEFAULT 'everyone'");
+    }
+    if (!isset($columns['bio_privacy'])) {
+        $conn->query("ALTER TABLE user_settings ADD COLUMN bio_privacy VARCHAR(16) NOT NULL DEFAULT 'everyone'");
+    }
+}
+
+function canViewPrivacySetting($viewerId, $targetUserId, $privacy, $isContact) {
+    $viewerId = (int) $viewerId;
+    $targetUserId = (int) $targetUserId;
+    if (!$viewerId || !$targetUserId) {
+        return false;
+    }
+    if ($viewerId === $targetUserId) {
+        return true;
+    }
+    $privacy = $privacy ?: 'everyone';
+    if (!in_array($privacy, ['everyone', 'nobody', 'contacts'], true)) {
+        $privacy = 'everyone';
+    }
+    if ($privacy === 'everyone') return true;
+    if ($privacy === 'nobody') return false;
+    return (bool) $isContact;
 }
 
 function parseLastSeenSelected($value) {

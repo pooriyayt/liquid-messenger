@@ -1976,8 +1976,8 @@ button.dropdown-item {
 .theme-swatch-telegram-z {
     background: linear-gradient(
         135deg,
-        #3390ec,
-        #0e1621
+        #8774e1,
+        #212121
     );
 }
 
@@ -6077,3 +6077,5 @@ body.chat-page .chat-sidebar {
     transform: scale(0.95);
 }
 
+
+.conversation-time { display: none; }

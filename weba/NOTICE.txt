@@ -1,0 +1,22 @@
+Liquid Chat Web A
+===================
+
+This frontend interface is built on Telegram Web A (https://github.com/Ajaxy/telegram-tt),
+licensed under the GNU General Public License v3.0 or later (see LICENSE).
+
+Modified for Liquid Chat to connect exclusively to a self-hosted PHP/MySQL backend,
+with rebranded UI, Liquid Chat icon/favicon assets, privacy/search hardening,
+upload/retry resilience, Persian (RTL) and Azerbaijani localization, offline
+single-emoji animations, and bidirectional Classic/Modern switching.
+
+Theme credit: Inspired by Telegram Web A.
+
+Web A update
+TinyASR models and helpers: https://huggingface.co/TelegramMessenger/TinyASR
+Utyan, monkey and premium animations from Telegram for Android:
+https://github.com/DrKLO/Telegram/tree/master/TMessagesProj/src/main/res/raw
+These files were compressed as TGS for local playback. Collections are curated for Liquid Chat.
+
+Single emoji animations: Telemoji, https://github.com/saeedtahmtan/telemoji (tgs/animated).
+
+Flag animations from the same Telemoji project (tgs/flags).

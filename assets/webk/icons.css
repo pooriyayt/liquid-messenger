@@ -1,0 +1,30 @@
+/* Telegram Web K glyphs, GPL-3.0. Local selector mapping. */
+@font-face{font-family:WebK;src:url(./tgico.woff) format("woff");font-display:block}
+body.chat-page.theme-telegram-z #emoji-btn {--k-glyph:"\ea2e"}
+body.chat-page.theme-telegram-z .tools-trigger {--k-glyph:"\e91c"}
+body.chat-page.theme-telegram-z #voice-btn {--k-glyph:"\e9d4"}
+body.chat-page.theme-telegram-z #send-btn {--k-glyph:"\ea20"}
+body.chat-page.theme-telegram-z #chat-topbar-search {--k-glyph:"\ea1d"}
+body.chat-page.theme-telegram-z #chat-topbar-settings {--k-glyph:"\ea22"}
+body.chat-page.theme-telegram-z #chat-topbar-close {--k-glyph:"\e956"}
+body.chat-page.theme-telegram-z .tg-back-btn {--k-glyph:"\e934"}
+body.chat-page.theme-telegram-z .tg-hamburger-btn {--k-glyph:"\e9cc"}
+body.chat-page.theme-telegram-z .tg-fab-new-chat {--k-glyph:"\e9e3"}
+body.chat-page.theme-telegram-z .tg-header-lock-btn {--k-glyph:"\e9c1"}
+body.chat-page.theme-telegram-z .tg-drawer-item[data-action="saved-messages"] {--k-glyph:"\ea19"}
+body.chat-page.theme-telegram-z .tg-drawer-item[data-action="new-group"] {--k-glyph:"\e9e4"}
+body.chat-page.theme-telegram-z .tg-drawer-item[data-action="new-channel"] {--k-glyph:"\e9e1"}
+body.chat-page.theme-telegram-z .tg-drawer-item[data-action="lock-app"] {--k-glyph:"\e9c1"}
+body.chat-page.theme-telegram-z .tg-drawer-item[data-action="open-settings"] {--k-glyph:"\ea22"}
+body.chat-page.theme-telegram-z .tg-drawer-item[href="logout"] {--k-glyph:"\e9c6"}
+body.chat-page.theme-telegram-z #schedule-btn {--k-glyph:"\ea1a"}
+body.chat-page.theme-telegram-z #video-note-btn {--k-glyph:"\e940"}
+body.chat-page.theme-telegram-z #attach-btn {--k-glyph:"\e91c"}
+body.chat-page.theme-telegram-z .message-status.sent {--k-glyph:"\e900"}
+body.chat-page.theme-telegram-z .message-status.read {--k-glyph:"\e901"}
+body.chat-page.theme-telegram-z .message-status.delivered {--k-glyph:"\e901"}
+body.chat-page.theme-telegram-z .saved-avatar {--k-glyph:"\ea19"}
+body.chat-page.theme-telegram-z .pin-indicator {--k-glyph:"\e9f5"}
+body.chat-page.theme-telegram-z .new-messages-jump-arrow {--k-glyph:"\e917"}
+body.chat-page.theme-telegram-z :is(#emoji-btn,.tools-trigger,#voice-btn,#send-btn,#chat-topbar-search,#chat-topbar-settings,#chat-topbar-close,.tg-back-btn,.tg-hamburger-btn,.tg-fab-new-chat,.tg-header-lock-btn,.tg-drawer-item[data-action="saved-messages"],.tg-drawer-item[data-action="new-group"],.tg-drawer-item[data-action="new-channel"],.tg-drawer-item[data-action="lock-app"],.tg-drawer-item[data-action="open-settings"],.tg-drawer-item[href="logout"],#schedule-btn,#video-note-btn,#attach-btn,.message-status.sent,.message-status.read,.message-status.delivered,.saved-avatar,.pin-indicator,.new-messages-jump-arrow) >svg{display:none!important}
+body.chat-page.theme-telegram-z :is(#emoji-btn,.tools-trigger,#voice-btn,#send-btn,#chat-topbar-search,#chat-topbar-settings,#chat-topbar-close,.tg-back-btn,.tg-hamburger-btn,.tg-fab-new-chat,.tg-header-lock-btn,.tg-drawer-item[data-action="saved-messages"],.tg-drawer-item[data-action="new-group"],.tg-drawer-item[data-action="new-channel"],.tg-drawer-item[data-action="lock-app"],.tg-drawer-item[data-action="open-settings"],.tg-drawer-item[href="logout"],#schedule-btn,#video-note-btn,#attach-btn,.message-status.sent,.message-status.read,.message-status.delivered,.saved-avatar,.pin-indicator,.new-messages-jump-arrow)::before{content:var(--k-glyph);font:normal 24px/1 WebK;speak:none;display:inline-block;text-rendering:auto;-webkit-font-smoothing:antialiased;pointer-events:none}

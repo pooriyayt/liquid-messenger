@@ -16,9 +16,31 @@ class Encryption {
                 return $raw;
             }
         }
-        // Deterministic fallback derived from environment/database credentials
-        $seed = defined('DB_PASS') ? (DB_PASS . 'liquid_cloud_master_salt') : 'liquid_cloud_master_salt_2026';
-        return hash('sha256', $seed, true);
+        throw new RuntimeException('Configure APP_ENC_KEY with a base64-encoded 32-byte key.');
+    }
+
+    /**
+     * Generate a signed HMAC token for accessing an uploaded file via api/file.php.
+     */
+    public static function getFileToken($fileName) {
+        return hash_hmac('sha256', (string) $fileName, self::getServerKey());
+    }
+
+    /**
+     * Verify a file access token, accepting both unified server-key tokens
+     * and legacy APP_ENC_KEY tokens so previously stored links remain readable.
+     */
+    public static function verifyFileToken($fileName, $token) {
+        $token = (string) $token;
+        if ($token === '') {
+            return false;
+        }
+        $name = (string) $fileName;
+        if (hash_equals(self::getFileToken($name), $token)) {
+            return true;
+        }
+        $legacyKey = (string) APP_ENC_KEY;
+        return hash_equals(hash_hmac('sha256', $name, $legacyKey), $token);
     }
 
     /**

@@ -1,0 +1,121 @@
+.product {
+  display: flex;
+  align-items: flex-start;
+  padding: 1rem;
+}
+
+.picture {
+  width: 100%;
+  min-width: 0;
+  max-width: 8rem;
+  height: auto;
+  margin-inline-end: 0.75rem;
+  border-radius: 0.5rem;
+}
+
+.text {
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.description {
+  margin-top: 0.25rem;
+
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.priceItem {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+
+  padding: 0.5rem;
+
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.total {
+  color: var(--color-text);
+}
+
+.priceLabel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tipsList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: space-between;
+
+  padding: 0.5rem;
+}
+
+.tipsItem {
+  cursor: var(--custom-cursor, pointer);
+
+  min-width: 5rem;
+  height: 2.5rem;
+  padding: 0 0.75rem;
+  border-radius: 1.375rem;
+
+  font-weight: var(--font-weight-medium);
+  line-height: 2.5rem;
+  color: var(--color-primary);
+  text-align: center;
+
+  background: var(--color-primary-opacity);
+
+  transition: background-color 200ms, color 200ms;
+
+  &:hover,
+  &:focus {
+    background: var(--color-primary-opacity-hover);
+  }
+
+  &_active {
+    color: var(--color-white);
+    background: var(--color-primary) !important;
+  }
+
+  :global(.theme-dark) & {
+    color: var(--color-white);
+  }
+}
+
+.infoTitle {
+  overflow-wrap: anywhere;
+}
+
+.providerTitle {
+  text-transform: capitalize;
+}
+
+.provider {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 1rem;
+
+  background: no-repeat center;
+  background-size: 2rem;
+}
+
+.provider.stripe {
+  background-image: url("../../assets/stripe-logo.svg");
+  background-size: 1.75rem; // Mark corners touch the circular crop at the default size
+}
+
+.provider.smartglocal {
+  background-image: url("../../assets/smartglocal-logo.svg");
+}

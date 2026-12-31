@@ -1,0 +1,11 @@
+.git
+.env*
+includes/config.php
+logs/*
+storage/*
+uploads/*/*
+web-a
+**/node_modules
+*.zip
+*.pem
+*.key

@@ -1,0 +1,21 @@
+<IfModule mod_mime.c>
+    AddType application/javascript .mjs
+    AddType application/wasm .wasm
+    AddType image/svg+xml .svg
+    AddType image/avif .avif
+    AddType application/x-tgsticker .tgs
+</IfModule>
+<IfModule mod_headers.c>
+    <FilesMatch "^(index\.html|site\.webmanifest|compatTest\.js|initialChat\.js|redirect\.js)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+    <FilesMatch "\.m?js$">
+        Header set Content-Security-Policy "connect-src 'self' blob: data:; worker-src 'self' blob:"
+    </FilesMatch>
+    <Files "asr_model.php">
+        SetEnv no-gzip 1
+        SetEnv dont-vary 1
+        Header unset Content-Encoding
+        Header set Cache-Control "private, no-transform, max-age=604800"
+    </Files>
+</IfModule>

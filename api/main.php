@@ -5,10 +5,10 @@ if (!file_exists(__DIR__ . '/../includes/config.php') || (!file_exists(__DIR__ .
     exit;
 }
 require_once __DIR__ . '/../includes/config.php';
-require_once '../includes/functions.php';
-require_once '../includes/auth.php';
-require_once '../includes/chat_functions.php';
-require_once '../includes/push_notifications.php';
+require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/chat_functions.php';
+require_once __DIR__ . '/../includes/push_notifications.php';
 
 header('Content-Type: application/json');
 
@@ -684,6 +684,30 @@ switch ($action) {
             ]);
         }
         break;
+    case 'dialog_preference':
+        header('Cache-Control: no-store');
+        try {
+            if (!Auth::isLoggedIn() || !($uid = (int)(Auth::getCurrentUser()['user_id'] ?? 0))) {
+                http_response_code(401);
+            } elseif ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+            } elseif (empty($_SESSION['lc_dialog_csrf']) || !hash_equals($_SESSION['lc_dialog_csrf'], $_SERVER['HTTP_X_DIALOG_TOKEN'] ?? '')) {
+                http_response_code(403);
+            } else {
+                $payload = json_decode(file_get_contents('php://input'), true);
+                echo json_encode(lc_dialog_save($conn, $uid, is_array($payload) ? $payload : []));
+                exit;
+            }
+        } catch (InvalidArgumentException $e) {
+            http_response_code(400);
+        } catch (OutOfBoundsException $e) {
+            http_response_code(404);
+        } catch (Throwable $e) {
+            http_response_code(500);
+            error_log('Chat preferences unavailable: ' . $e->getCode());
+        }
+        echo json_encode(['success' => false, 'message' => 'Unable to save chat preference']);
+        exit;
     case 'conversations':
         // Set content type to JSON
         header('Content-Type: application/json; charset=utf-8');
@@ -714,10 +738,26 @@ switch ($action) {
             lc_dispatch_scheduled_messages($conn, 25);
             // Get conversations
             $conversations = Chat::getConversations($userId, $conn);
+            if (is_array($conversations)) {
+                try {
+                    lc_dialog_decorate($conn, (int)$userId, $conversations);
+                } catch (Throwable $e) {
+                    error_log('Chat preferences unavailable: ' . $e->getCode());
+                }
+            }
             if (!is_array($conversations)) {
                 $conversations = [];
             }
-            
+            if (defined('LC_WEBA_REQUEST')) {
+                $forums = [];
+                $rows = $conn->query("SELECT g.group_id FROM `groups` g JOIN group_members gm ON g.group_id=gm.group_id WHERE gm.user_id=".(int)$userId." AND g.lc_forum=1");
+                while ($row = $rows->fetch_row()) $forums[$row[0]] = 1;
+                foreach ($conversations as &$dialog) {
+                    if (isset($dialog['group_id'])) $dialog['lc_forum'] = $forums[$dialog['group_id']] ?? 0;
+                }
+                unset($dialog);
+            }
+
             echo json_encode([
                 'success' => true,
                 'conversations' => $conversations
@@ -1156,7 +1196,7 @@ switch ($action) {
             }
 
             if ($chatType === 'group') {
-                $stmt = $conn->prepare("SELECT disappear_after_seconds FROM groups WHERE group_id = ?");
+                $stmt = $conn->prepare("SELECT disappear_after_seconds FROM `groups` WHERE group_id = ?");
                 $stmt->bind_param("i", $chatId);
                 $stmt->execute();
                 $result = $stmt->get_result();
@@ -1726,7 +1766,7 @@ switch ($action) {
             // Get group data
             $stmt = $conn->prepare("
                 SELECT g.*, u.username as creator_name 
-                FROM groups g
+                FROM `groups` g
                 JOIN users u ON g.created_by = u.user_id
                 WHERE g.group_id = ?
             ");
@@ -2007,7 +2047,7 @@ switch ($action) {
 
         $groupUsername = trim($data['groupUsername']);
 
-        $stmt = $conn->prepare("SELECT group_id, join_policy FROM groups WHERE group_username = ?");
+        $stmt = $conn->prepare("SELECT group_id, join_policy FROM `groups` WHERE group_username = ?");
         $stmt->bind_param("s", $groupUsername);
         $stmt->execute();
         $result = $stmt->get_result();
@@ -2017,7 +2057,7 @@ switch ($action) {
         }
 
         $group = $result->fetch_assoc();
-        if ($group['join_policy'] !== 'public') {
+        if (!in_array($group['join_policy'], ['open','public'], true)) {
             echo json_encode(['success' => false, 'message' => 'Group is invite-only']);
             exit;
         }
@@ -2501,7 +2541,7 @@ switch ($action) {
                             "SELECT m.message_id, m.sender_id, m.receiver_id, m.group_id,
                                     m.message_type, m.message_text, m.file_url,
                                     m.encrypted_content, m.key_sender, m.key_recipient,
-                                    m.created_at, m.updated_at, m.edited_at, m.reply_to_id,
+                                    m.created_at, UNIX_TIMESTAMP(m.created_at) AS created_at_unix, m.updated_at, m.edited_at, m.reply_to_id,
                                     m.delivered_at, m.read_at, m.expires_at
                              FROM messages m
                              LEFT JOIN message_deletes md ON md.message_id = m.message_id AND md.user_id = ?
@@ -2525,7 +2565,7 @@ switch ($action) {
                             "SELECT m.message_id, m.sender_id, m.receiver_id, m.group_id,
                                     m.message_type, m.message_text, m.file_url,
                                     m.encrypted_content, m.key_sender, m.key_recipient,
-                                    m.created_at, m.updated_at, m.edited_at, m.reply_to_id,
+                                    m.created_at, UNIX_TIMESTAMP(m.created_at) AS created_at_unix, m.updated_at, m.edited_at, m.reply_to_id,
                                     m.delivered_at, m.read_at, m.expires_at
                              FROM messages m
                              LEFT JOIN message_deletes md ON md.message_id = m.message_id AND md.user_id = ?
@@ -2675,7 +2715,7 @@ switch ($action) {
                     $updatesStmt = $conn->prepare(
                         "SELECT m.message_id, m.sender_id, m.group_id,
                                 m.message_type, m.message_text, m.file_url,
-                                m.encrypted_content, m.created_at, m.updated_at, m.edited_at, m.reply_to_id,
+                                m.encrypted_content, m.created_at, UNIX_TIMESTAMP(m.created_at) AS created_at_unix, m.updated_at, m.edited_at, m.reply_to_id,
                                 m.expires_at,
                                 m.delivered_at, m.read_at,
                                 mk.wrapped_key as key_for_user,
@@ -2810,7 +2850,7 @@ switch ($action) {
                         $updatesStmt = $conn->prepare(
                             "SELECT m.message_id, m.sender_id, m.channel_id,
                                     m.message_type, m.message_text, m.file_url,
-                                    m.encrypted_content, m.created_at, m.updated_at, m.edited_at, m.reply_to_id,
+                                    m.encrypted_content, m.created_at, UNIX_TIMESTAMP(m.created_at) AS created_at_unix, m.updated_at, m.edited_at, m.reply_to_id,
                                     m.expires_at,
                                     m.delivered_at, m.read_at,
                                     mk.wrapped_key as key_for_user,
@@ -2997,7 +3037,7 @@ switch ($action) {
                         m.message_id, m.sender_id, m.receiver_id, m.group_id,
                         m.message_type, m.message_text, m.file_url,
                         m.encrypted_content, m.key_sender, m.key_recipient,
-                        m.created_at, m.updated_at, m.edited_at, m.reply_to_id,
+                        m.created_at, UNIX_TIMESTAMP(m.created_at) AS created_at_unix, m.updated_at, m.edited_at, m.reply_to_id,
                         m.expires_at,
                         m.delivered_at, m.read_at,
                         u.username, u.profile_pic
@@ -3051,7 +3091,7 @@ switch ($action) {
             $query = "SELECT
                         m.message_id, m.sender_id, m.group_id,
                         m.message_type, m.message_text, m.file_url,
-                        m.encrypted_content, m.created_at, m.updated_at, m.edited_at, m.reply_to_id,
+                        m.encrypted_content, m.created_at, UNIX_TIMESTAMP(m.created_at) AS created_at_unix, m.updated_at, m.edited_at, m.reply_to_id,
                         m.expires_at,
                         u.username, u.profile_pic,
                         mk.wrapped_key as key_for_user
@@ -3105,7 +3145,7 @@ switch ($action) {
             $query = "SELECT
                         m.message_id, m.sender_id, m.channel_id,
                         m.message_type, m.message_text, m.file_url,
-                        m.encrypted_content, m.created_at, m.updated_at, m.edited_at, m.reply_to_id,
+                        m.encrypted_content, m.created_at, UNIX_TIMESTAMP(m.created_at) AS created_at_unix, m.updated_at, m.edited_at, m.reply_to_id,
                         m.expires_at,
                         u.username, u.profile_pic,
                         mk.wrapped_key as key_for_user
@@ -3646,45 +3686,123 @@ switch ($action) {
             exit;
         }
         $cleanTerm = ltrim($searchTerm, '@');
+        $cleanLen = function_exists('mb_strlen') ? mb_strlen($cleanTerm, 'UTF-8') : strlen($cleanTerm);
         $like = "%$searchTerm%";
         $cleanLike = "%$cleanTerm%";
+        $exactLower = function_exists('mb_strtolower') ? mb_strtolower($cleanTerm, 'UTF-8') : strtolower($cleanTerm);
 
         try {
-            // Search users
+            // Search users (privacy-safe: no email, min 3 chars except exact username match)
             $users = searchUsers($searchTerm, $userId, $conn);
-            
-            // Also search public groups & channels
+
+            // Also search discoverable groups & channels (and groups/channels the user already belongs to)
             $groups = [];
             $channels = [];
-            
-            $gStmt = $conn->prepare("SELECT group_id, group_name, group_pic, group_username FROM `groups` WHERE (group_name LIKE ? OR group_username LIKE ? OR group_username LIKE ?) LIMIT 10");
+
+            if ($cleanLen < 3) {
+                $gStmt = $conn->prepare(
+                    "SELECT g.group_id, g.group_name, g.group_description, g.group_pic, g.group_username,
+                            g.join_policy, g.content_protection, g.slow_mode_seconds, g.created_by AS creator_id, g.created_at,
+                            (SELECT COUNT(*) FROM group_members gm2 WHERE gm2.group_id = g.group_id) AS member_count,
+                            gm.role AS group_role
+                     FROM `groups` g
+                     LEFT JOIN group_members gm ON gm.group_id = g.group_id AND gm.user_id = ?
+                     WHERE (gm.role IS NOT NULL OR g.join_policy IN ('open', 'approval'))
+                       AND LOWER(COALESCE(g.group_username, '')) = ?
+                     LIMIT 5"
+                );
+                if ($gStmt) {
+                    $gStmt->bind_param("is", $userId, $exactLower);
+                }
+            } else {
+                $gStmt = $conn->prepare(
+                    "SELECT g.group_id, g.group_name, g.group_description, g.group_pic, g.group_username,
+                            g.join_policy, g.content_protection, g.slow_mode_seconds, g.created_by AS creator_id, g.created_at,
+                            (SELECT COUNT(*) FROM group_members gm2 WHERE gm2.group_id = g.group_id) AS member_count,
+                            gm.role AS group_role
+                     FROM `groups` g
+                     LEFT JOIN group_members gm ON gm.group_id = g.group_id AND gm.user_id = ?
+                     WHERE (gm.role IS NOT NULL OR g.join_policy IN ('open', 'approval'))
+                       AND (g.group_name LIKE ? OR g.group_username LIKE ? OR g.group_username LIKE ?)
+                     ORDER BY gm.role IS NULL, g.group_name ASC
+                     LIMIT 20"
+                );
+                if ($gStmt) {
+                    $gStmt->bind_param("isss", $userId, $like, $like, $cleanLike);
+                }
+            }
             if ($gStmt) {
-                $gStmt->bind_param("sss", $like, $like, $cleanLike);
                 if ($gStmt->execute()) {
                     $gRes = $gStmt->get_result();
                     while ($gRow = $gRes->fetch_assoc()) {
                         $groups[] = [
                             'group_id' => (int) $gRow['group_id'],
                             'group_name' => $gRow['group_name'],
+                            'group_description' => $gRow['group_description'] ?: '',
                             'group_pic' => $gRow['group_pic'] ?: 'default_group.png',
-                            'group_username' => $gRow['group_username'] ?: ''
+                            'group_username' => $gRow['group_username'] ?: '',
+                            'join_policy' => $gRow['join_policy'] ?: 'invite',
+                            'content_protection' => (int) ($gRow['content_protection'] ?? 0),
+                            'slow_mode_seconds' => (int) ($gRow['slow_mode_seconds'] ?? 0),
+                            'creator_id' => (int) ($gRow['creator_id'] ?? 0),
+                            'created_at' => $gRow['created_at'] ?? null,
+                            'member_count' => (int) ($gRow['member_count'] ?? 1),
+                            'group_role' => $gRow['group_role'] ?: null
                         ];
                     }
                 }
                 $gStmt->close();
             }
 
-            $cStmt = $conn->prepare("SELECT channel_id, channel_name, channel_pic, channel_username FROM `channels` WHERE (channel_name LIKE ? OR channel_username LIKE ? OR channel_username LIKE ?) LIMIT 10");
+            if ($cleanLen < 3) {
+                $cStmt = $conn->prepare(
+                    "SELECT c.channel_id, c.channel_name, c.channel_description, c.channel_pic, c.channel_username,
+                            c.visibility, c.content_protection, c.join_request, c.created_by AS creator_id, c.created_at,
+                            (SELECT COUNT(*) FROM channel_members cm2 WHERE cm2.channel_id = c.channel_id) AS member_count,
+                            cm.role AS channel_role
+                     FROM channels c
+                     LEFT JOIN channel_members cm ON cm.channel_id = c.channel_id AND cm.user_id = ?
+                     WHERE (cm.role IS NOT NULL OR c.visibility = 'public')
+                       AND LOWER(COALESCE(c.channel_username, '')) = ?
+                     LIMIT 5"
+                );
+                if ($cStmt) {
+                    $cStmt->bind_param("is", $userId, $exactLower);
+                }
+            } else {
+                $cStmt = $conn->prepare(
+                    "SELECT c.channel_id, c.channel_name, c.channel_description, c.channel_pic, c.channel_username,
+                            c.visibility, c.content_protection, c.join_request, c.created_by AS creator_id, c.created_at,
+                            (SELECT COUNT(*) FROM channel_members cm2 WHERE cm2.channel_id = c.channel_id) AS member_count,
+                            cm.role AS channel_role
+                     FROM channels c
+                     LEFT JOIN channel_members cm ON cm.channel_id = c.channel_id AND cm.user_id = ?
+                     WHERE (cm.role IS NOT NULL OR c.visibility = 'public')
+                       AND (c.channel_name LIKE ? OR c.channel_username LIKE ? OR c.channel_username LIKE ?)
+                     ORDER BY cm.role IS NULL, c.channel_name ASC
+                     LIMIT 20"
+                );
+                if ($cStmt) {
+                    $cStmt->bind_param("isss", $userId, $like, $like, $cleanLike);
+                }
+            }
             if ($cStmt) {
-                $cStmt->bind_param("sss", $like, $like, $cleanLike);
                 if ($cStmt->execute()) {
                     $cRes = $cStmt->get_result();
                     while ($cRow = $cRes->fetch_assoc()) {
                         $channels[] = [
                             'channel_id' => (int) $cRow['channel_id'],
                             'channel_name' => $cRow['channel_name'],
+                            'channel_description' => $cRow['channel_description'] ?: '',
                             'channel_pic' => $cRow['channel_pic'] ?: 'default_channel.png',
-                            'channel_username' => $cRow['channel_username'] ?: ''
+                            'channel_username' => $cRow['channel_username'] ?: '',
+                            'visibility' => $cRow['visibility'] ?: 'private',
+                            'content_protection' => (int) ($cRow['content_protection'] ?? 0),
+                            'join_request' => (int) ($cRow['join_request'] ?? 0),
+                            'creator_id' => (int) ($cRow['creator_id'] ?? 0),
+                            'created_at' => $cRow['created_at'] ?? null,
+                            'member_count' => (int) ($cRow['member_count'] ?? 1),
+                            'channel_role' => $cRow['channel_role'] ?: null
                         ];
                     }
                 }
@@ -3715,7 +3833,7 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) $currentUser['user_id'];
 
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = $lcForward ?? json_decode(file_get_contents('php://input'), true);
         if (!is_array($data)) {
             echo json_encode(['success' => false, 'message' => 'Invalid request payload']);
             exit;
@@ -3727,7 +3845,7 @@ switch ($action) {
             exit;
         }
 
-        $allowedTypes = ['text', 'image', 'voice', 'audio', 'video', 'video_note', 'file', 'album'];
+        $allowedTypes = ['text', 'image', 'voice', 'audio', 'video', 'video_note', 'file', 'gif', 'sticker', 'poll', 'todo', 'album'];
         if (!in_array($messageType, $allowedTypes, true)) {
             echo json_encode(['success' => false, 'message' => 'Invalid message type']);
             exit;
@@ -3777,13 +3895,35 @@ switch ($action) {
         // Encrypt message text at rest using server-side AES-256-GCM
         $encryptedContent = Encryption::encryptMessage($rawText);
 
+        $clientMsgId = '';
+        if (!isset($lcForward) && isset($data['client_msg_id']) && is_string($data['client_msg_id'])) {
+            $clientMsgId = substr(preg_replace('/[^A-Za-z0-9._:-]/', '', $data['client_msg_id']), 0, 80);
+            if ($clientMsgId !== '' && isset($_SESSION['lc_recent_msgs'][$clientMsgId])) {
+                $existingId = (int) $_SESSION['lc_recent_msgs'][$clientMsgId];
+                if ($existingId > 0) {
+                    echo json_encode([
+                        'success' => true,
+                        'message_id' => $existingId,
+                        'client_msg_id' => $clientMsgId,
+                        'deduplicated' => true,
+                        'forwarded' => null
+                    ]);
+                    exit;
+                }
+            }
+        }
+
         $fileUrl = null;
-        if (in_array($messageType, ['image', 'voice', 'audio', 'video', 'video_note', 'file'], true)) {
+        if (in_array($messageType, ['image', 'voice', 'audio', 'video', 'video_note', 'file', 'gif', 'sticker'], true)) {
             if (empty($data['fileUrl']) && empty($data['file_url'])) {
                 echo json_encode(['success' => false, 'message' => 'Missing file URL']);
                 exit;
             }
-            $fileUrl = $data['fileUrl'] ?? $data['file_url'];
+            $fileUrl = trim((string) ($data['fileUrl'] ?? $data['file_url']));
+            if (preg_match('~^(?:javascript|data|vbscript|https?|ftp):~i', $fileUrl)) {
+                echo json_encode(['success' => false, 'message' => 'Invalid file URL']);
+                exit;
+            }
         }
 
         try {
@@ -3794,6 +3934,17 @@ switch ($action) {
                 if (!$permissions) {
                     echo json_encode(['success' => false, 'message' => 'Not a group member']);
                     exit;
+                }
+                if (defined('LC_WEBA_REQUEST') && (int)($data['topicId'] ?? 1) > 1) {
+                    $lcTopicId = (int)$data['topicId'];
+                    $topicCheck = $conn->prepare("SELECT t.closed FROM lc_topics t JOIN `groups` g ON t.group_id=g.group_id WHERE t.id=? AND t.group_id=? AND g.lc_forum=1");
+                    $topicCheck->bind_param('ii', $lcTopicId, $groupId);
+                    $topicCheck->execute();
+                    $topicRow = $topicCheck->get_result()->fetch_assoc();
+                    if (!$topicRow || ($topicRow['closed'] && empty($permissions['can_change_info']))) {
+                        echo json_encode(['success'=>false, 'message'=>'Topic unavailable']);
+                        exit;
+                    }
                 }
                 if ($messageType === 'text' && empty($permissions['can_send_messages'])) {
                     echo json_encode(['success' => false, 'message' => 'You cannot send messages in this group']);
@@ -3836,7 +3987,7 @@ switch ($action) {
 
             // Keep group slow mode behavior unchanged for group chats.
             if ($groupId !== null) {
-                $slowModeStmt = $conn->prepare("SELECT slow_mode_seconds, slow_mode_admin_exempt FROM groups WHERE group_id = ? LIMIT 1");
+                $slowModeStmt = $conn->prepare("SELECT slow_mode_seconds, slow_mode_admin_exempt FROM `groups` WHERE group_id = ? LIMIT 1");
                 if ($slowModeStmt) {
                     $slowModeStmt->bind_param("i", $groupId);
                     $slowModeStmt->execute();
@@ -4109,7 +4260,7 @@ switch ($action) {
                 $originId = isset($data['origin']['id']) && is_numeric($data['origin']['id']) ? (int) $data['origin']['id'] : null;
                 if ($originId && in_array($originType, ['group', 'channel'], true)) {
                     if ($originType === 'group') {
-                        $stmt = $conn->prepare("SELECT content_protection FROM groups WHERE group_id = ?");
+                        $stmt = $conn->prepare("SELECT content_protection FROM `groups` WHERE group_id = ?");
                         $stmt->bind_param("i", $originId);
                     } else {
                         $stmt = $conn->prepare("SELECT content_protection FROM channels WHERE channel_id = ?");
@@ -4132,7 +4283,7 @@ switch ($action) {
 
             $expiresAt = null;
             if ($groupId !== null) {
-                $expireStmt = $conn->prepare("SELECT disappear_after_seconds FROM groups WHERE group_id = ?");
+                $expireStmt = $conn->prepare("SELECT disappear_after_seconds FROM `groups` WHERE group_id = ?");
                 $expireStmt->bind_param("i", $groupId);
                 $expireStmt->execute();
                 $expireResult = $expireStmt->get_result();
@@ -4160,9 +4311,11 @@ switch ($action) {
                 }
             }
 
+            $topicCol = isset($lcTopicId) ? ', lc_topic_id' : '';
+            $topicValue = isset($lcTopicId) ? ', '.(int)$lcTopicId : '';
             $stmt = $conn->prepare(
-                "INSERT INTO messages (sender_id, receiver_id, group_id, channel_id, message_type, message_text, file_url, reply_to_id, encrypted_content, key_sender, key_recipient, content_hash, expires_at)
-                 VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO messages (sender_id, receiver_id, group_id, channel_id, message_type, message_text, file_url, reply_to_id, encrypted_content, key_sender, key_recipient, content_hash, expires_at$topicCol)
+                 VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?$topicValue)" 
             );
             $stmt->bind_param(
                 "iiiississsss",
@@ -4186,6 +4339,13 @@ switch ($action) {
             }
 
             $messageId = $stmt->insert_id;
+            if (isset($lcForward, $lcSourceKey, $lcSourceTitle) && $receiverId === $userId) {
+                $savedSource = $conn->prepare('INSERT INTO lc_saved_sources (message_id,owner_id,source_key,source_title) VALUES (?,?,?,?)');
+                $savedSource->bind_param('iiss', $messageId, $userId, $lcSourceKey, $lcSourceTitle);
+                $savedSource->execute();
+                $savedSource->close();
+            }
+
 
             if ($groupId !== null || $channelId !== null) {
                 if (is_array($messageKeys) && !empty($messageKeys)) {
@@ -4250,8 +4410,10 @@ switch ($action) {
                 'encrypted_content' => $rawText,
                 'key_sender' => null,
                 'key_recipient' => null,
-                'created_at' => date('Y-m-d H:i:s'),
+                'created_at' => gmdate('Y-m-d\TH:i:s\Z', $now),
+                'created_at_unix' => $now,
                 'reply_to_id' => $replyToId,
+                'lc_topic_id' => $lcTopicId ?? 1,
                 'mentions' => $mentionIds,
                 'chat_type' => $conversationType
             ];
@@ -4320,9 +4482,27 @@ switch ($action) {
                 }
             }
 
+            if ($clientMsgId !== '') {
+                if (!isset($_SESSION['lc_recent_msgs']) || !is_array($_SESSION['lc_recent_msgs'])) {
+                    $_SESSION['lc_recent_msgs'] = [];
+                }
+                $_SESSION['lc_recent_msgs'][$clientMsgId] = $messageId;
+                if (count($_SESSION['lc_recent_msgs']) > 120) {
+                    $_SESSION['lc_recent_msgs'] = array_slice($_SESSION['lc_recent_msgs'], -100, null, true);
+                }
+            }
+
             echo json_encode([
                 'success' => true,
-                'message_id' => $messageId
+                'message_id' => $messageId,
+                'client_msg_id' => $clientMsgId !== '' ? $clientMsgId : null,
+                'file_url' => $fileUrl,
+                'created_at' => $eventPayloadBase['created_at'],
+                'created_at_unix' => $now,
+                'forwarded' => isset($lcForward) ? [
+                    'message_id'=>$messageId, 'message_type'=>$messageType,
+                    'message_text'=>$rawText, 'file_url'=>$fileUrl, 'sender_id'=>$userId
+                ] : null
             ]);
         } catch (Exception $e) {
             echo json_encode([
@@ -4437,9 +4617,15 @@ switch ($action) {
         }
 
         $settings = getUserSettings($userId, $conn);
-        $settings['notify_enabled'] = !empty($data['notify_enabled']) ? 1 : 0;
-        $settings['notify_show_sender'] = !empty($data['notify_show_sender']) ? 1 : 0;
-        $settings['notify_show_preview'] = !empty($data['notify_show_preview']) ? 1 : 0;
+        if (array_key_exists('notify_enabled', $data)) {
+            $settings['notify_enabled'] = !empty($data['notify_enabled']) ? 1 : 0;
+        }
+        if (array_key_exists('notify_show_sender', $data)) {
+            $settings['notify_show_sender'] = !empty($data['notify_show_sender']) ? 1 : 0;
+        }
+        if (array_key_exists('notify_show_preview', $data)) {
+            $settings['notify_show_preview'] = !empty($data['notify_show_preview']) ? 1 : 0;
+        }
         if (isset($data['notify_mode'])) {
             $mode = $data['notify_mode'];
             if (!in_array($mode, ['all', 'latest'], true)) {
@@ -4514,6 +4700,19 @@ switch ($action) {
             $settings['last_seen_selected'] = json_encode(array_keys($clean));
         } elseif (!isset($settings['last_seen_selected'])) {
             $settings['last_seen_selected'] = '[]';
+        }
+
+        if (isset($data['profile_photo_privacy'])) {
+            $pp = (string) $data['profile_photo_privacy'];
+            $settings['profile_photo_privacy'] = in_array($pp, ['everyone', 'contacts', 'nobody'], true) ? $pp : 'everyone';
+        } elseif (!isset($settings['profile_photo_privacy'])) {
+            $settings['profile_photo_privacy'] = 'everyone';
+        }
+        if (isset($data['bio_privacy'])) {
+            $bp = (string) $data['bio_privacy'];
+            $settings['bio_privacy'] = in_array($bp, ['everyone', 'contacts', 'nobody'], true) ? $bp : 'everyone';
+        } elseif (!isset($settings['bio_privacy'])) {
+            $settings['bio_privacy'] = 'everyone';
         }
 
         if (!saveUserSettings($userId, $settings, $conn)) {
@@ -4654,7 +4853,7 @@ switch ($action) {
 
         $stmt = $conn->prepare(
             "SELECT u.user_id, u.username, u.full_name, u.status, u.bio, u.profile_pic, u.last_seen,
-                    us.last_seen_privacy, us.last_seen_selected,
+                    us.last_seen_privacy, us.last_seen_selected, us.profile_photo_privacy, us.bio_privacy,
                     EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = u.user_id AND c.contact_user_id = ?) as is_contact
              FROM users u
              LEFT JOIN user_settings us ON us.user_id = u.user_id
@@ -4672,30 +4871,82 @@ switch ($action) {
         if (empty($row['profile_pic'])) {
             $row['profile_pic'] = 'default.png';
         }
+        $isContact = !empty($row['is_contact']);
         $canView = canViewLastSeen(
             $viewerId,
             $row['user_id'],
             $row['last_seen_privacy'] ?? 'everyone',
             $row['last_seen_selected'] ?? '[]',
-            !empty($row['is_contact'])
+            $isContact
         );
+        $canSeePhoto = canViewPrivacySetting($viewerId, $row['user_id'], $row['profile_photo_privacy'] ?? 'everyone', $isContact);
+        $canSeeBio = canViewPrivacySetting($viewerId, $row['user_id'], $row['bio_privacy'] ?? 'everyone', $isContact);
         $lastSeen = $canView ? $row['last_seen'] : null;
         $lastSeenHidden = $canView ? 0 : 1;
         if (!$canView) {
             $row['status'] = 'offline';
+        }
+        $safeUsername = ($viewerId !== (int) $row['user_id'] && lc_is_email_like_username($row['username'] ?? ''))
+            ? ''
+            : $row['username'];
+
+        $emojiStatus = null;
+        $esStmt = @$conn->prepare('SELECT emoji_status FROM user_settings WHERE user_id = ? LIMIT 1');
+        if ($esStmt) {
+            $tUid = (int) $row['user_id'];
+            $esStmt->bind_param('i', $tUid);
+            if (@$esStmt->execute()) {
+                $esRow = $esStmt->get_result()->fetch_assoc();
+                $emojiStatus = $esRow['emoji_status'] ?? null;
+            }
+            $esStmt->close();
+        }
+        $birthday = null;
+        $bdStmt = @$conn->prepare('SELECT birthday FROM user_settings WHERE user_id = ? LIMIT 1');
+        if ($bdStmt) {
+            $tUid = (int) $row['user_id'];
+            $bdStmt->bind_param('i', $tUid);
+            if (@$bdStmt->execute()) {
+                $bdRow = $bdStmt->get_result()->fetch_assoc();
+                if (!empty($bdRow['birthday'])) {
+                    $decodedBd = json_decode((string) $bdRow['birthday'], true);
+                    if (is_array($decodedBd) && isset($decodedBd['day'], $decodedBd['month'])) {
+                        $birthday = $decodedBd;
+                    }
+                }
+            }
+            $bdStmt->close();
+        }
+        $personalAvatar = null;
+        if ($viewerId > 0 && $viewerId !== (int) $row['user_id']) {
+            $paStmt = @$conn->prepare('SELECT file_url FROM lc_personal_avatars WHERE user_id = ? AND target_user_id = ? LIMIT 1');
+            if ($paStmt) {
+                $tUid = (int) $row['user_id'];
+                $paStmt->bind_param('ii', $viewerId, $tUid);
+                if (@$paStmt->execute()) {
+                    $paRow = $paStmt->get_result()->fetch_assoc();
+                    $personalAvatar = $paRow['file_url'] ?? null;
+                }
+                $paStmt->close();
+            }
         }
 
         echo json_encode([
             'success' => true,
             'profile' => [
                 'user_id' => (int) $row['user_id'],
-                'username' => $row['username'],
+                'username' => $safeUsername,
                 'full_name' => $row['full_name'],
                 'status' => $row['status'],
                 'last_seen' => $lastSeen,
                 'last_seen_hidden' => $lastSeenHidden,
-                'bio' => $row['bio'],
-                'profile_pic' => $row['profile_pic']
+                'bio' => $canSeeBio ? $row['bio'] : '',
+                'bio_hidden' => $canSeeBio ? 0 : 1,
+                'profile_pic' => $canSeePhoto ? $row['profile_pic'] : 'default.png',
+                'profile_pic_hidden' => $canSeePhoto ? 0 : 1,
+                'emoji_status' => $emojiStatus,
+                'birthday' => $birthday,
+                'personal_avatar_url' => $personalAvatar
             ]
         ]);
         break;

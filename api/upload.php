@@ -1,26 +1,55 @@
 <?php
-if (!file_exists(__DIR__ . '/../includes/config.php') || (!file_exists(__DIR__ . '/../installed.lock') && !file_exists(__DIR__ . '/../storage/installed.lock'))) {
-    header('Content-Type: application/json');
-    echo json_encode(['success' => false, 'installed' => false, 'message' => 'System not installed. Please run install.php']);
+ob_start();
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: private, no-store');
+
+$lcUploadResponded = false;
+function lc_upload_json(array $payload, int $status = 200): void {
+    global $lcUploadResponded;
+    $lcUploadResponded = true;
+    while (ob_get_level() > 0) {
+        @ob_end_clean();
+    }
+    if (!headers_sent()) {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: private, no-store');
+    }
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
-require_once __DIR__ . '/../includes/config.php';
-require_once '../includes/functions.php';
-require_once '../includes/auth.php';
-require_once '../includes/encryption.php';
 
-header('Content-Type: application/json');
+register_shutdown_function(static function (): void {
+    global $lcUploadResponded;
+    if ($lcUploadResponded) {
+        return;
+    }
+    $err = error_get_last();
+    if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+        error_log('Upload fatal: ' . $err['message'] . ' in ' . $err['file'] . ':' . $err['line']);
+        lc_upload_json([
+            'success' => false,
+            'message' => 'Server error while processing upload',
+            'code' => 'UPLOAD_FATAL',
+        ], 500);
+    }
+});
+
+if (!file_exists(__DIR__ . '/../includes/config.php') || (!file_exists(__DIR__ . '/../installed.lock') && !file_exists(__DIR__ . '/../storage/installed.lock'))) {
+    lc_upload_json(['success' => false, 'installed' => false, 'message' => 'System not installed. Please run install.php'], 503);
+}
+require_once __DIR__ . '/../includes/config.php';
+require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/encryption.php';
 
 $action = isset($_GET['action']) ? (string) $_GET['action'] : '';
 if ($action !== 'upload') {
-    http_response_code(404);
-    echo json_encode(['success' => false, 'message' => 'Unknown action']);
-    exit;
+    lc_upload_json(['success' => false, 'message' => 'Unknown action'], 404);
 }
 
 if (!Auth::isLoggedIn()) {
-    echo json_encode(['success' => false, 'message' => 'User not authenticated']);
-    exit;
+    lc_upload_json(['success' => false, 'message' => 'User not authenticated', 'code' => 'UNAUTHENTICATED'], 401);
 }
 
 function lc_upload_detect_mime_type($filePath, $fallback)
@@ -124,12 +153,58 @@ function lc_upload_validate_image_file($filePath, $mimeType, $extension)
         return false;
     }
 
-    $imageMimeType = (string) $imageInfo['mime'];
-    if ($imageMimeType !== $mimeType) {
+    $imageMimeType = strtolower(trim((string) $imageInfo['mime']));
+    $allowed = lc_upload_allowed_image_extensions();
+    if (!isset($allowed[$imageMimeType])) {
         return false;
     }
 
-    return lc_upload_is_allowed_image_extension($imageMimeType, $extension);
+    // Trust detected image magic bytes over a potentially mismatched browser/screenshot extension
+    return true;
+}
+
+function lc_upload_extension_for_mime(string $mimeType, string $fallbackExt): string {
+    $map = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/gif' => 'gif',
+        'image/webp' => 'webp',
+    ];
+    return $map[$mimeType] ?? $fallbackExt;
+}
+
+function lc_upload_error_message(int $errorCode, int $maxBytes): string {
+    switch ($errorCode) {
+        case UPLOAD_ERR_INI_SIZE:
+            return 'File exceeds server upload_max_filesize (' . ini_get('upload_max_filesize') . ')';
+        case UPLOAD_ERR_FORM_SIZE:
+            return lc_get_upload_limit_label($maxBytes);
+        case UPLOAD_ERR_PARTIAL:
+            return 'Upload was interrupted before completion. Please retry.';
+        case UPLOAD_ERR_NO_FILE:
+            return 'No file was received by the server.';
+        case UPLOAD_ERR_NO_TMP_DIR:
+            return 'Server temporary upload folder is missing.';
+        case UPLOAD_ERR_CANT_WRITE:
+            return 'Server failed to write the uploaded file to disk.';
+        case UPLOAD_ERR_EXTENSION:
+            return 'Upload was blocked by a server PHP extension.';
+        default:
+            return 'File upload error (code ' . $errorCode . ')';
+    }
+}
+
+function lc_upload_mime_from_extension(string $ext): ?string {
+    $map = [
+        'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
+        'gif' => 'image/gif', 'webp' => 'image/webp',
+        'mp3' => 'audio/mpeg', 'wav' => 'audio/wav', 'ogg' => 'audio/ogg',
+        'opus' => 'audio/ogg', 'm4a' => 'audio/mp4', 'aac' => 'audio/aac',
+        'flac' => 'audio/flac', 'webm' => 'video/webm', 'mp4' => 'video/mp4',
+        'm4v' => 'video/mp4', 'mov' => 'video/quicktime', 'mkv' => 'video/x-matroska',
+        '3gp' => 'video/3gpp',
+    ];
+    return $map[$ext] ?? null;
 }
 
 function lc_upload_create_truecolor_copy($sourceImage, $mimeType)
@@ -563,13 +638,26 @@ function lc_upload_strip_image_metadata_gd($sourcePath, $destinationPath, $mimeT
 
 function lc_upload_process_image_without_metadata($sourcePath, $destinationPath, $mimeType)
 {
+    $mimeType = strtolower(trim(explode(';', (string) $mimeType)[0]));
     if (lc_upload_strip_image_metadata_imagick($sourcePath, $destinationPath, $mimeType)
-        && !lc_upload_file_contains_metadata($destinationPath, $mimeType)) {
+        && is_file($destinationPath) && filesize($destinationPath) > 0) {
         return true;
     }
 
-    return lc_upload_strip_image_metadata_gd($sourcePath, $destinationPath, $mimeType)
-        && !lc_upload_file_contains_metadata($destinationPath, $mimeType);
+    if (lc_upload_strip_image_metadata_gd($sourcePath, $destinationPath, $mimeType)
+        && is_file($destinationPath) && filesize($destinationPath) > 0) {
+        return true;
+    }
+
+    // Minimal shared hosts without GD/Imagick: preserve validated image bytes safely
+    if (!extension_loaded('gd') && !class_exists('Imagick')) {
+        $info = @getimagesize($sourcePath);
+        if (is_array($info) && !empty($info['mime']) && strtolower($info['mime']) === $mimeType) {
+            return @move_uploaded_file($sourcePath, $destinationPath) || @copy($sourcePath, $destinationPath);
+        }
+    }
+
+    return false;
 }
 
 function strip_mp4_metadata($filePath)
@@ -622,48 +710,59 @@ function strip_mp4_metadata($filePath)
 
 $maxBytes = defined('MAX_UPLOAD_BYTES') ? MAX_UPLOAD_BYTES : (100 * 1024 * 1024);
 if (lc_upload_request_too_large($maxBytes)) {
-    http_response_code(413);
-    echo json_encode(['error' => lc_get_upload_limit_label($maxBytes)]);
-    exit;
+    $msg = lc_get_upload_limit_error($maxBytes);
+    lc_upload_json(['success' => false, 'message' => $msg, 'error' => $msg, 'code' => 'TOO_LARGE'], 413);
 }
 
 if (!isset($_FILES['file'])) {
-    echo json_encode(['success' => false, 'message' => 'No file uploaded or upload error']);
-    exit;
+    lc_upload_json(['success' => false, 'message' => 'No file received. Check PHP post_max_size (' . ini_get('post_max_size') . ').', 'code' => 'NO_FILE'], 400);
 }
 
-if (lc_is_upload_error_too_large($_FILES['file']['error'])) {
-    http_response_code(413);
-    echo json_encode(['error' => lc_get_upload_limit_label($maxBytes)]);
-    exit;
+$uploadErr = (int) ($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE);
+if (lc_is_upload_error_too_large($uploadErr)) {
+    $msg = lc_get_upload_limit_error($maxBytes);
+    lc_upload_json(['success' => false, 'message' => $msg, 'error' => $msg, 'code' => 'TOO_LARGE'], 413);
 }
 
-if ($_FILES['file']['error'] !== UPLOAD_ERR_OK) {
-    echo json_encode(['success' => false, 'message' => 'No file uploaded or upload error']);
-    exit;
+if ($uploadErr !== UPLOAD_ERR_OK) {
+    lc_upload_json(['success' => false, 'message' => lc_upload_error_message($uploadErr, $maxBytes), 'code' => 'UPLOAD_ERROR_' . $uploadErr], 400);
 }
 
-$fileType = isset($_POST['file_type']) ? $_POST['file_type'] : 'file';
-$originalName = isset($_FILES['file']['name']) ? (string) $_FILES['file']['name'] : '';
+$tmpPath = (string) ($_FILES['file']['tmp_name'] ?? '');
+if ($tmpPath === '' || !is_file($tmpPath)) {
+    lc_upload_json(['success' => false, 'message' => 'Temporary uploaded file is missing.', 'code' => 'MISSING_TMP'], 400);
+}
+
+$fileType = isset($_POST['file_type']) ? (string) $_POST['file_type'] : 'file';
+$originalName = isset($_FILES['file']['name']) ? (string) $_FILES['file']['name'] : 'upload.bin';
+$displayName = basename(str_replace('\\', '/', $originalName));
+if ($displayName === '' || $displayName === '.' || $displayName === '..') {
+    $displayName = 'upload.bin';
+}
 $safeOriginalName = lc_upload_safe_original_name($originalName);
+$rawExt = strtolower(pathinfo($safeOriginalName, PATHINFO_EXTENSION));
 $normalizedExtension = lc_upload_normalize_extension($safeOriginalName);
 $reportedMimeType = isset($_FILES['file']['type']) ? (string) $_FILES['file']['type'] : '';
-$detectedMimeType = lc_upload_detect_mime_type($_FILES['file']['tmp_name'], $reportedMimeType);
+$detectedMimeType = lc_upload_detect_mime_type($tmpPath, $reportedMimeType);
 $mimeType = $detectedMimeType ?: $reportedMimeType;
 $cleanMime = strtolower(trim(explode(';', (string) $mimeType)[0]));
+if ($cleanMime === '' || $cleanMime === 'application/octet-stream') {
+    $byExt = lc_upload_mime_from_extension($rawExt);
+    if ($byExt !== null) {
+        $cleanMime = $byExt;
+    }
+}
 
 // Block dangerous executable extensions completely
-$dangerousExtensions = ['php', 'php3', 'php4', 'php5', 'phtml', 'phar', 'shtml', 'asp', 'aspx', 'cgi', 'pl', 'exe', 'sh', 'bat', 'cmd', 'vbs', 'htaccess'];
-$rawExt = strtolower(pathinfo($safeOriginalName, PATHINFO_EXTENSION));
+$dangerousExtensions = ['php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'phar', 'shtml', 'asp', 'aspx', 'jsp', 'cgi', 'pl', 'exe', 'msi', 'sh', 'bat', 'cmd', 'vbs', 'ps1', 'htaccess', 'htpasswd'];
 if (in_array($rawExt, $dangerousExtensions, true)) {
-    http_response_code(400);
-    echo json_encode(['success' => false, 'message' => 'Disallowed file extension']);
-    exit;
+    lc_upload_json(['success' => false, 'message' => 'Disallowed file extension', 'code' => 'DISALLOWED_EXT'], 400);
 }
 
 $subDir = 'files';
 switch ($fileType) {
     case 'image':
+    case 'personal_avatar':
         $uploadDir = IMAGE_UPLOAD_DIR;
         $uploadUrl = IMAGE_UPLOAD_URL;
         $subDir = 'images';
@@ -674,119 +773,150 @@ switch ($fileType) {
         $uploadDir = VOICE_UPLOAD_DIR;
         $uploadUrl = VOICE_UPLOAD_URL;
         $subDir = 'voice';
-        $allowedTypes = ['audio/webm', 'audio/mp3', 'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'video/webm', 'application/ogg', 'video/mp4'];
+        $allowedTypes = [
+            'audio/webm', 'audio/mp3', 'audio/mpeg', 'audio/ogg', 'audio/opus',
+            'audio/wav', 'audio/x-wav', 'audio/mp4', 'audio/m4a', 'audio/x-m4a',
+            'audio/aac', 'audio/flac', 'audio/x-flac', 'video/webm', 'application/ogg', 'video/mp4',
+        ];
         break;
     case 'video_note':
     case 'video':
+    case 'gif':
         $uploadDir = FILE_UPLOAD_DIR;
         $uploadUrl = FILE_UPLOAD_URL;
         $subDir = 'files';
-        $allowedTypes = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-matroska', 'video/ogg', 'application/mp4'];
+        $allowedTypes = ['video/mp4', 'video/x-m4v', 'video/webm', 'video/quicktime', 'video/x-matroska', 'video/ogg', 'video/3gpp', 'application/mp4', 'application/ogg', 'image/gif'];
         break;
     default:
+        $fileType = 'file';
         $uploadDir = FILE_UPLOAD_DIR;
         $uploadUrl = FILE_UPLOAD_URL;
         $subDir = 'files';
         $allowedTypes = null;
 }
 
-if (!file_exists($uploadDir)) {
-    @mkdir($uploadDir, 0755, true);
+if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+    lc_upload_json(['success' => false, 'message' => 'Cannot create upload directory (' . $subDir . '). Check folder permissions.', 'code' => 'DIR_CREATE_FAILED'], 500);
+}
+if (!is_writable($uploadDir)) {
+    lc_upload_json(['success' => false, 'message' => 'Upload directory (' . $subDir . ') is not writable. Set permissions to 755/775.', 'code' => 'DIR_NOT_WRITABLE'], 500);
 }
 
-$isVoiceAllowed = ($fileType === 'voice' || $fileType === 'audio') && (
-    strpos($cleanMime, 'audio/') === 0 ||
-    $cleanMime === 'video/webm' ||
-    $cleanMime === 'application/ogg' ||
-    in_array($normalizedExtension, ['webm', 'ogg', 'mp3', 'wav', 'm4a'], true)
-);
-
-$isVideoAllowed = ($fileType === 'video' || $fileType === 'video_note') && (
-    strpos($cleanMime, 'video/') === 0 ||
-    $cleanMime === 'application/mp4' ||
-    in_array($normalizedExtension, ['mp4', 'webm', 'mov', 'mkv'], true)
-);
-
-if ($allowedTypes !== null && !in_array($cleanMime, $allowedTypes, true) && !$isVoiceAllowed && !$isVideoAllowed) {
-    http_response_code(400);
-    echo json_encode(['success' => false, 'message' => 'Invalid file type (' . $cleanMime . ')']);
-    exit;
+$imgWidth = 0;
+$imgHeight = 0;
+if ($fileType === 'image' || $fileType === 'personal_avatar') {
+    $imageInfo = @getimagesize($tmpPath);
+    if (!is_array($imageInfo) || empty($imageInfo['mime'])) {
+        lc_upload_json(['success' => false, 'message' => 'Invalid or corrupted image file.', 'code' => 'INVALID_IMAGE'], 400);
+    }
+    $cleanMime = strtolower(trim((string) $imageInfo['mime']));
+    $imgWidth = (int) ($imageInfo[0] ?? 0);
+    $imgHeight = (int) ($imageInfo[1] ?? 0);
+    if (!in_array($cleanMime, $allowedTypes, true)) {
+        lc_upload_json(['success' => false, 'message' => 'Unsupported image format (' . $cleanMime . ').', 'code' => 'UNSUPPORTED_IMAGE'], 400);
+    }
+    $trueExt = lc_upload_extension_for_mime($cleanMime, $rawExt ?: 'jpg');
+    $baseOnly = pathinfo($safeOriginalName, PATHINFO_FILENAME);
+    $safeOriginalName = ($baseOnly !== '' ? $baseOnly : 'image') . '.' . $trueExt;
+} else {
+    $isVoiceAllowed = ($fileType === 'voice' || $fileType === 'audio') && (
+        strpos($cleanMime, 'audio/') === 0 ||
+        $cleanMime === 'video/webm' ||
+        $cleanMime === 'application/ogg' ||
+        in_array($rawExt, ['webm', 'ogg', 'opus', 'mp3', 'wav', 'm4a', 'aac', 'flac'], true)
+    );
+    $isVideoAllowed = ($fileType === 'video' || $fileType === 'video_note' || $fileType === 'gif') && (
+        strpos($cleanMime, 'video/') === 0 ||
+        $cleanMime === 'application/mp4' ||
+        $cleanMime === 'image/gif' ||
+        in_array($rawExt, ['mp4', 'm4v', 'webm', 'mov', 'mkv', '3gp', 'gif'], true)
+    );
+    if ($allowedTypes !== null && !in_array($cleanMime, $allowedTypes, true) && !$isVoiceAllowed && !$isVideoAllowed) {
+        lc_upload_json(['success' => false, 'message' => 'Invalid file type (' . $cleanMime . ')', 'code' => 'INVALID_TYPE'], 400);
+    }
 }
 
-if ($fileType === 'image' && !lc_upload_validate_image_file($_FILES['file']['tmp_name'], $cleanMime, $normalizedExtension)) {
-    http_response_code(400);
-    echo json_encode(['success' => false, 'message' => 'Invalid file type']);
-    exit;
+$originalFileSize = (int) ($_FILES['file']['size'] ?? 0);
+if ($originalFileSize > $maxBytes) {
+    $msg = lc_get_upload_limit_label($maxBytes);
+    lc_upload_json(['success' => false, 'message' => $msg, 'error' => $msg, 'code' => 'TOO_LARGE'], 413);
 }
 
-if ($_FILES['file']['size'] > $maxBytes) {
-    http_response_code(413);
-    echo json_encode(['error' => lc_get_upload_limit_label($maxBytes)]);
-    exit;
-}
-
-$fileName = time() . '_' . md5(uniqid()) . '_' . $safeOriginalName;
-$filePath = $uploadDir . $fileName;
-
+$uniquePrefix = time() . '_' . bin2hex(random_bytes(8));
+$fileName = $uniquePrefix . '_' . $safeOriginalName;
 $realUploadDir = realpath($uploadDir);
 if ($realUploadDir === false) {
-    @mkdir($uploadDir, 0755, true);
-    $realUploadDir = realpath($uploadDir);
+    lc_upload_json(['success' => false, 'message' => 'Upload directory inaccessible', 'code' => 'DIR_INACCESSIBLE'], 500);
 }
-if ($realUploadDir === false) {
-    http_response_code(500);
-    echo json_encode(['success' => false, 'message' => 'Upload directory inaccessible']);
-    exit;
-}
-
+$filePath = $realUploadDir . DIRECTORY_SEPARATOR . $fileName;
 $normalizedRealUploadDir = rtrim(str_replace(['\\', '/'], DIRECTORY_SEPARATOR, $realUploadDir), DIRECTORY_SEPARATOR);
 $normalizedFilePath = str_replace(['\\', '/'], DIRECTORY_SEPARATOR, $filePath);
 
 if (strpos($normalizedFilePath, $normalizedRealUploadDir . DIRECTORY_SEPARATOR) !== 0) {
-    http_response_code(400);
-    echo json_encode(['success' => false, 'message' => 'Invalid destination path']);
-    exit;
+    lc_upload_json(['success' => false, 'message' => 'Invalid destination path', 'code' => 'INVALID_PATH'], 400);
 }
 
 $tempStagingPath = $filePath . '.tmp';
-$originalFileSize = (int) $_FILES['file']['size'];
+try {
+    if ($fileType === 'image' || $fileType === 'personal_avatar') {
+        if (!lc_upload_process_image_without_metadata($tmpPath, $tempStagingPath, $cleanMime)) {
+            @unlink($tempStagingPath);
+            lc_upload_json(['success' => false, 'message' => 'Failed to process image on server.', 'code' => 'IMAGE_PROCESS_FAILED'], 500);
+        }
+        $afterInfo = @getimagesize($tempStagingPath);
+        if (is_array($afterInfo)) {
+            $imgWidth = (int) ($afterInfo[0] ?? $imgWidth);
+            $imgHeight = (int) ($afterInfo[1] ?? $imgHeight);
+        }
+    } else {
+        if (!move_uploaded_file($tmpPath, $tempStagingPath)) {
+            lc_upload_json(['success' => false, 'message' => 'Failed to move uploaded file. Check disk space and folder permissions.', 'code' => 'MOVE_FAILED'], 500);
+        }
+        if (($fileType === 'video' || $fileType === 'video_note') && $cleanMime === 'video/mp4') {
+            @strip_mp4_metadata($tempStagingPath);
+        }
+    }
 
-if ($fileType === 'image') {
-    if (!lc_upload_process_image_without_metadata($_FILES['file']['tmp_name'], $tempStagingPath, $mimeType)) {
-        http_response_code(500);
-        echo json_encode(['success' => false, 'message' => 'Failed to process image']);
-        exit;
+    clearstatcache(true, $tempStagingPath);
+    $storedSize = is_file($tempStagingPath) ? (int) filesize($tempStagingPath) : $originalFileSize;
+    if ($storedSize <= 0 && $originalFileSize > 0) {
+        @unlink($tempStagingPath);
+        lc_upload_json(['success' => false, 'message' => 'Uploaded file ended up empty on disk.', 'code' => 'EMPTY_FILE'], 500);
     }
-} else {
-    if (!move_uploaded_file($_FILES['file']['tmp_name'], $tempStagingPath)) {
-        http_response_code(500);
-        echo json_encode(['success' => false, 'message' => 'Failed to upload file']);
-        exit;
-    }
-    if ($fileType === 'video' && $mimeType === 'video/mp4') {
-        strip_mp4_metadata($tempStagingPath);
-    }
-}
 
-// Server-side at-rest encryption for uploaded files (AES-256-CTR with LENC header)
-$encryptedSuccess = Encryption::encryptFile($tempStagingPath, $filePath);
-if ($encryptedSuccess) {
+    // Server-side at-rest encryption for uploaded files (AES-256-CTR with LENC header)
+    $encryptedSuccess = Encryption::encryptFile($tempStagingPath, $filePath);
+    if ($encryptedSuccess && is_file($filePath) && filesize($filePath) > 0) {
+        @unlink($tempStagingPath);
+    } else {
+        if (!@rename($tempStagingPath, $filePath)) {
+            @unlink($tempStagingPath);
+            lc_upload_json(['success' => false, 'message' => 'Failed to finalize uploaded file on disk.', 'code' => 'FINALIZE_FAILED'], 500);
+        }
+    }
+
+    $fileToken = Encryption::getFileToken($fileName);
+    $fileUrl = 'api/file.php?file=' . rawurlencode($subDir . '/' . $fileName) . '&token=' . $fileToken;
+
+    lc_upload_json([
+        'success' => true,
+        'file_url' => $fileUrl,
+        'fileUrl' => $fileUrl,
+        'file_token' => $fileToken,
+        'raw_url' => $uploadUrl . $fileName,
+        'file_name' => $fileName,
+        'display_name' => $displayName,
+        'file_size' => $storedSize,
+        'mime_type' => $cleanMime,
+        'width' => $imgWidth,
+        'height' => $imgHeight,
+    ]);
+} catch (Throwable $e) {
     @unlink($tempStagingPath);
-} else {
-    // If encryption failed, keep staged file
-    @rename($tempStagingPath, $filePath);
+    error_log('Upload exception: ' . $e->getMessage());
+    lc_upload_json([
+        'success' => false,
+        'message' => 'Upload failed: ' . $e->getMessage(),
+        'code' => 'UPLOAD_EXCEPTION',
+    ], 500);
 }
-
-// Generate URL pointing to protected file streaming endpoint
-$fileToken = hash_hmac('sha256', $fileName, defined('APP_ENC_KEY') ? APP_ENC_KEY : 'secret');
-$fileUrl = 'api/file.php?file=' . rawurlencode($subDir . '/' . $fileName) . '&token=' . $fileToken;
-
-echo json_encode([
-    'success' => true,
-    'file_url' => $fileUrl,
-    'fileUrl' => $fileUrl,
-    'file_token' => $fileToken,
-    'raw_url' => $uploadUrl . $fileName,
-    'file_name' => $fileName,
-    'file_size' => $originalFileSize
-]);

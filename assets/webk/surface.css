@@ -1,0 +1,117 @@
+/* Web K effects and column geometry for Liquid Chat. GPL v3. See NOTICE.txt. */
+.k-wallpaper {display:none}
+body.chat-page.theme-telegram-z .chat-container {
+  --rail:var(--column,360px);--measure:728px;--k-pad:16px;
+  --k-ease:cubic-bezier(.4,0,.2,1);
+  --ripple-duration:.7s;--ripple-start-scale:0;--ripple-end-scale:2;
+  --ripple-color:color-mix(in srgb,var(--ink) 11%,transparent);
+  background:#000 !important;
+}
+body.chat-page.theme-telegram-z {--sent:#8774e1}
+body.chat-page.theme-telegram-z.tg-scheme-light {--sent:#e3fecb;}
+.theme-telegram-z .k-wallpaper {
+  position:absolute;display:block;inset:0;isolation:isolate;overflow:hidden;pointer-events:none;background:#000;
+  --tile:auto calc(500px + 40dvh);
+}
+.theme-telegram-z .k-wallpaper canvas {width:100%;height:100%;display:block;mask:url(pattern.svg) center/var(--tile) repeat;opacity:.5;}
+.theme-telegram-z.tg-scheme-light .k-wallpaper canvas {mask:none;opacity:1;}
+.theme-telegram-z.tg-scheme-light .k-wallpaper::after {
+  content:"";position:absolute;inset:0;background:#214b12;mask:url(pattern.svg) center/var(--tile) repeat;mix-blend-mode:soft-light;opacity:.5;
+}
+body.chat-page.theme-telegram-z .chat-container .chat-main {
+  background:transparent !important;isolation:isolate;
+}
+body.chat-page.theme-telegram-z .chat-container .chat-main::before {display:none !important;}
+body.chat-page.theme-telegram-z .chat-container .chat-sidebar {
+  border:0 !important;box-shadow:0 0 4px #0003 !important;
+}
+@media(min-width:769px) {
+  body.chat-page.theme-telegram-z .chat-container .chat-sidebar {
+    height:calc(100dvh - 32px) !important;margin:16px 0 16px 16px !important;border-radius:24px !important;
+    transition:width .3s var(--k-ease);
+  }
+  body.chat-page.theme-telegram-z .chat-container.resizing .chat-sidebar {transition:none}
+  .chat-page.theme-telegram-z .column-grip {left:calc(var(--rail) + 18px);}
+  .chat-page.theme-telegram-z .column-grip::before {top:35%;bottom:35%;border-radius:4px;}
+}
+body.chat-page.theme-telegram-z .chat-main #chat-topbar {
+  margin-top:calc(var(--k-pad) + env(safe-area-inset-top)) !important;background:var(--base) !important;
+  border:none !important;box-shadow:0 1px 8px 1px #0002 !important;padding-inline:4px !important;
+}
+body.chat-page.theme-telegram-z .chat-main #chat-topbar-avatar {width:40px !important;height:40px !important;flex-basis:40px !important;}
+body.chat-page.theme-telegram-z .chat-main #chat-input-container {
+  --action:40px;--space:0px;padding-bottom:max(var(--k-pad),env(safe-area-inset-bottom)) !important;
+}
+body.chat-page.theme-telegram-z #chat-input-container .chat-input-box.ready {
+  width:100% !important;margin:0 !important;min-height:48px !important;align-items:flex-end !important;
+  padding:4px 48px 4px 5px !important;gap:0 !important;border:0 !important;border-radius:24px !important;
+  background:var(--base) !important;box-shadow:0 1px 8px 1px #0002 !important;
+}
+body.chat-page.theme-telegram-z #chat-input-container .ready #message-input {
+  min-height:40px !important;padding:9px 5px !important;
+}
+body.chat-page.theme-telegram-z #chat-input-container .ready :is(.tools-trigger,#emoji-btn) {
+  width:40px !important;min-width:40px !important;height:40px !important;
+}
+body.chat-page.theme-telegram-z #chat-input-container .ready :is(#voice-btn,#send-btn) {
+  bottom:4px;right:4px;background:var(--accent) !important;color:white !important;box-shadow:none !important;
+  animation:none;
+}
+body.chat-page.theme-telegram-z #chat-input-container .ready :is(#voice-btn,#send-btn):hover {
+  background:var(--tg-primary-hover) !important;transform:none !important;
+}
+body.chat-page.theme-telegram-z #chat-input-container .ready #voice-btn.recording {background:#e34d5c !important;}
+body.chat-page.theme-telegram-z #chat-input-container .ready #send-btn::before {font-size:22px;margin-left:-3px;margin-bottom:-1px;}
+body.chat-page.theme-telegram-z #chat-input-container .ready :is(#voice-btn,#send-btn)::before {animation:k-grow-icon .2s ease-in-out;}
+body.chat-page.theme-telegram-z #message-container .message-info .message-status::before {font-size:16px;}
+body.chat-page.theme-telegram-z #message-container .message-info .message-status {min-width:0;width:auto;display:inline-flex;align-items:center;}
+body.chat-page.theme-telegram-z #conversations-list .saved-avatar::before {font-size:31px;}
+body.chat-page.theme-telegram-z #conversations-list .pin-indicator::before {font-size:16px;}
+body.chat-page.theme-telegram-z #new-messages-jump .new-messages-jump-arrow {font-size:0;}
+body.chat-page.theme-telegram-z .tg-fab-new-chat.active::before {content:"e956";}
+body.chat-page.theme-telegram-z #message-container>.message {padding-block:3px !important;}
+body.chat-page.theme-telegram-z #message-container>.message.has-next {padding-bottom:1px !important;}
+body.chat-page.theme-telegram-z #message-container>.message.continues {padding-top:1px !important;}
+body.chat-page.theme-telegram-z #message-container>.message[data-day] {padding-top:46px !important;}
+body.chat-page.theme-telegram-z :is(.tg-sliding-view,.tg-info-sidebar) {transition:transform .3s cubic-bezier(.4,0,.2,1),opacity .25s cubic-bezier(.4,0,.2,1) !important;}
+.chat-page.theme-telegram-z :is(.tg-drawer-item,.tg-list-row,.tg-speed-dial-item,.context-menu .menu-item) {position:relative;}
+body.chat-page.theme-telegram-z .c-ripple {
+  --ripple-duration:.7s;--ripple-start-scale:0;--ripple-end-scale:2;--ripple-color:color-mix(in srgb,var(--ink) 11%,transparent);
+  position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;
+}
+.c-ripple__circle {
+  opacity:1;background-color:var(--ripple-color);display:block;position:absolute;transform:scale(0);border-radius:50%;
+  animation:k-ripple var(--ripple-duration) forwards;transition:calc(var(--ripple-duration)/2) opacity,calc(var(--ripple-duration)/2) background-color;
+  pointer-events:none;
+}
+.c-ripple__circle.hiding {opacity:0;}
+@keyframes k-ripple {from{transform:scale(var(--ripple-start-scale))}to{transform:scale(var(--ripple-end-scale))}}
+@keyframes k-grow-icon {0%{transform:scale(.5);opacity:.8}50%{transform:scale(1.1);opacity:1}100%{transform:scale(1)}}
+@media(max-width:768px) {
+  body.chat-page.theme-telegram-z .chat-container {--k-pad:8px;--gutter:8px;}
+  body.chat-page.theme-telegram-z .c-ripple {--ripple-duration:.4s;--ripple-start-scale:.27}
+  body.chat-page.theme-telegram-z .chat-container .chat-sidebar {transform:none !important;transition:transform .3s var(--k-ease) !important;}
+  body.chat-page.theme-telegram-z.has-active-chat .chat-container .chat-sidebar {transform:translateX(-100%) !important;}
+  body.chat-page.theme-telegram-z .chat-container .chat-main {transition:transform .3s var(--k-ease) !important;}
+}
+@media(prefers-reduced-motion:reduce) {
+  body.chat-page.theme-telegram-z .chat-container :is(.chat-main,.chat-sidebar,.tg-info-sidebar,.tg-sliding-view) {transition:none !important;}
+  body.chat-page.theme-telegram-z #chat-input-container .ready :is(#voice-btn,#send-btn)::before {animation:none !important;}
+}
+body.chat-page #k-more,body.chat-page #k-action-panel[hidden],body.chat-page:not(.theme-telegram-z) #k-action-panel {display:none!important}
+body.chat-page.theme-telegram-z #chat-topbar #k-more {display:grid!important;place-items:center}
+body.chat-page.theme-telegram-z #chat-topbar :is(#chat-topbar-close,#chat-topbar-settings){display:none!important}
+body.chat-page.theme-telegram-z #k-more::before {content:"\e9da";font:normal 24px/1 WebK}
+#k-action-panel {position:fixed;z-index:9995;width:218px;max-height:calc(100dvh - 90px);overflow:auto;border-radius:18px;padding:5px;backdrop-filter:blur(26px) saturate(165%);background:var(--glaze);color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 26px #0003;transform-origin:top right;animation:k-actions .2s cubic-bezier(.2,0,0,1)}
+#k-action-panel .k-action {display:flex;align-items:center;gap:18px;padding:0 14px;border:0;border-radius:12px;height:43px;font:500 15px var(--ui);color:inherit;background:none;cursor:pointer;width:100%}
+#k-action-panel .k-action i{font:normal 22px/1 WebK}
+#k-action-panel .k-action:is(:hover,:focus-visible){background:var(--line)}
+@keyframes k-actions {from{opacity:0;transform:scale(.78)}}
+@media(min-width:769px){
+ body.chat-page.theme-telegram-z .chat-container.k-collapsed .chat-sidebar :is(.tg-search-wrapper,.tg-header-lock-btn,.tg-folder-tabs,.contact-info,.conversation-time,.pin-indicator,#archive-bar,.unread-count){display:none!important}
+ body.chat-page.theme-telegram-z .chat-container.k-collapsed #conversations-list .conversation-item{padding:0!important;margin:2px auto!important;width:62px!important;height:62px!important;min-height:62px!important;border-radius:50%!important;justify-content:center!important}
+}
+@media(prefers-reduced-motion:reduce){
+ body.chat-page.theme-telegram-z .chat-container .chat-sidebar,body.chat-page.theme-telegram-z .chat-container .chat-main{transition:none!important}
+ #k-action-panel{animation:none}
+}

@@ -10,8 +10,8 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/encryption.php';
 
 // Disable output buffering to allow direct streaming
-if (ob_get_level()) {
-    ob_end_clean();
+while (ob_get_level() > 0) {
+    @ob_end_clean();
 }
 
 $rawFile = isset($_GET['file']) ? (string) $_GET['file'] : (isset($_GET['f']) ? (string) $_GET['f'] : '');
@@ -21,6 +21,10 @@ if ($rawFile === '') {
     exit;
 }
 
+if (strpos($rawFile, chr(0)) !== false || in_array('..', explode('/', str_replace(chr(92), '/', $rawFile)), true)) {
+    http_response_code(400);
+    exit;
+}
 // Normalize and sanitize requested file path
 $cleanFile = str_replace(['../', '..\\', "\0"], '', $rawFile);
 $cleanFile = ltrim($cleanFile, '/\\');
@@ -32,8 +36,9 @@ if ($baseDir === false) {
     $baseDir = realpath(__DIR__ . '/../uploads');
 }
 
+if (!$baseDir) { http_response_code(404); exit; }
 $fullPath = realpath($baseDir . DIRECTORY_SEPARATOR . $cleanFile);
-if ($fullPath === false || strpos($fullPath, $baseDir) !== 0 || !is_file($fullPath)) {
+if ($fullPath === false || strpos($fullPath, $baseDir . DIRECTORY_SEPARATOR) !== 0 || !is_file($fullPath)) {
     // If not found in uploads root, check in uploads/images, uploads/voice, uploads/files
     $altDirs = [
         $baseDir . DIRECTORY_SEPARATOR . 'images' . DIRECTORY_SEPARATOR . $cleanFile,
@@ -43,7 +48,7 @@ if ($fullPath === false || strpos($fullPath, $baseDir) !== 0 || !is_file($fullPa
     $found = false;
     foreach ($altDirs as $alt) {
         $realAlt = realpath($alt);
-        if ($realAlt && strpos($realAlt, $baseDir) === 0 && is_file($realAlt)) {
+        if ($realAlt && strpos($realAlt, $baseDir . DIRECTORY_SEPARATOR) === 0 && is_file($realAlt)) {
             $fullPath = $realAlt;
             $found = true;
             break;
@@ -58,11 +63,10 @@ if ($fullPath === false || strpos($fullPath, $baseDir) !== 0 || !is_file($fullPa
 
 // Check authorization:
 // Avatars and default icons can be accessed publicly; chat attachments require authenticated session or valid signed token
-$isPublicAvatar = (strpos($cleanFile, 'images/default') !== false || strpos($cleanFile, 'default.png') !== false || strpos($cleanFile, 'default_group.png') !== false);
+$isPublicAvatar = in_array(basename($fullPath), ['default.png','default_group.png','default_channel.png'],true);
 if (!$isPublicAvatar) {
     $token = isset($_GET['token']) ? (string) $_GET['token'] : '';
-    $expectedToken = hash_hmac('sha256', basename($fullPath), defined('APP_ENC_KEY') ? APP_ENC_KEY : 'secret');
-    $hasValidToken = ($token !== '' && hash_equals($expectedToken, $token));
+    $hasValidToken = Encryption::verifyFileToken(basename($fullPath), $token);
 
     // Must be either logged in or provide a valid signed HMAC token
     if (!Auth::isLoggedIn() && !$hasValidToken) {
@@ -93,7 +97,7 @@ if (!$isPublicAvatar) {
         // If not a user avatar, enforce strict message/chat permission checks
         if (!$isUserAvatar && $conn && $conn instanceof mysqli) {
             $likePattern = '%' . $conn->real_escape_string($fileName) . '%';
-            $stmt = $conn->prepare("SELECT message_id, sender_id, receiver_id, group_id, channel_id FROM messages WHERE file_url LIKE ? LIMIT 5");
+            $stmt = $conn->prepare("SELECT message_id, sender_id, receiver_id, group_id, channel_id FROM messages WHERE file_url LIKE ?");
             if ($stmt) {
                 $stmt->bind_param("s", $likePattern);
                 $stmt->execute();
@@ -125,7 +129,7 @@ if (!$isPublicAvatar) {
                         }
 
                         if ($channelId !== null) {
-                            $checkChan = $conn->prepare("SELECT 1 FROM channels WHERE channel_id = ? AND (type = 'public' OR EXISTS(SELECT 1 FROM channel_members WHERE channel_id = ? AND user_id = ?)) LIMIT 1");
+                            $checkChan = $conn->prepare("SELECT 1 FROM channels WHERE channel_id = ? AND (visibility = 'public' OR EXISTS(SELECT 1 FROM channel_members WHERE channel_id = ? AND user_id = ?)) LIMIT 1");
                             if ($checkChan) {
                                 $checkChan->bind_param("iii", $channelId, $channelId, $userId);
                                 $checkChan->execute();
@@ -159,43 +163,84 @@ $mimeMap = [
     'svg' => 'image/svg+xml',
     'mp3' => 'audio/mpeg',
     'ogg' => 'audio/ogg',
+    'm4a' => 'audio/mp4',
+    'aac' => 'audio/aac',
+    'opus' => 'audio/ogg',
+    'flac' => 'audio/flac',
     'wav' => 'audio/wav',
     'webm' => 'video/webm',
     'mp4' => 'video/mp4',
+    'm4v' => 'video/mp4',
     'mov' => 'video/quicktime',
+    'mkv' => 'video/x-matroska',
+    '3gp' => 'video/3gpp',
     'pdf' => 'application/pdf',
-    'txt' => 'text/plain',
+    'txt' => 'text/plain; charset=utf-8',
+    'csv' => 'text/csv; charset=utf-8',
+    'json' => 'application/json',
     'zip' => 'application/zip',
+    'rar' => 'application/vnd.rar',
+    '7z' => 'application/x-7z-compressed',
+    'tar' => 'application/x-tar',
+    'gz' => 'application/gzip',
+    'doc' => 'application/msword',
+    'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xls' => 'application/vnd.ms-excel',
+    'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'ppt' => 'application/vnd.ms-powerpoint',
+    'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 ];
 
 $mimeType = $mimeMap[$ext] ?? 'application/octet-stream';
+$inlineTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/flac', 'audio/wav', 'video/webm', 'video/mp4', 'video/quicktime', 'video/x-matroska', 'video/3gpp', 'application/pdf'];
+$disposition = in_array($mimeType, $inlineTypes, true) ? 'inline' : 'attachment';
 $totalSize = Encryption::getFileSize($fullPath);
 $fileName = basename($fullPath);
 
 // Support HTTP Range requests (crucial for video/audio seeking)
 $start = 0;
-$end = $totalSize - 1;
+$end = max(0, $totalSize - 1);
 $length = $totalSize;
 $isRangeRequest = false;
 
-if (isset($_SERVER['HTTP_RANGE']) && preg_match('/bytes=\s*(\d+)-(\d*)/i', $_SERVER['HTTP_RANGE'], $matches)) {
+// A browser may probe the first byte or request a suffix during a seek.
+if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+if ($totalSize > 0 && isset($_SERVER['HTTP_RANGE']) && preg_match('/^bytes=(\d*)-(\d*)$/iD',trim($_SERVER['HTTP_RANGE']),$matches)) {
     $isRangeRequest = true;
-    $start = (int) $matches[1];
-    if (!empty($matches[2])) {
-        $end = (int) $matches[2];
+    if ($matches[1] === '') {
+        $suffix = (int)$matches[2];
+        $start = max(0, $totalSize - $suffix);
+    } else {
+        $start = (int)$matches[1];
+        if ($matches[2] !== '') $end = min($end, (int)$matches[2]);
     }
     if ($start > $end || $start >= $totalSize) {
         http_response_code(416);
         header("Content-Range: bytes */$totalSize");
+        header('Content-Length: 0');
         exit;
     }
     $length = $end - $start + 1;
 }
-
+$etag = '"' . md5($fileName . ':' . $totalSize . ':' . (@filemtime($fullPath) ?: 0)) . '"';
+header("X-Content-Type-Options: nosniff");
+header("Content-Security-Policy: default-src 'none'; sandbox");
 header('Accept-Ranges: bytes');
 header('Content-Type: ' . $mimeType);
-header('Cache-Control: private, max-age=86400');
-header('Content-Disposition: inline; filename="' . rawurlencode($fileName) . '"');
+header('Cache-Control: private, max-age=2592000, immutable');
+header('ETag: ' . $etag);
+header('Content-Disposition: ' . $disposition . '; filename="' . rawurlencode($fileName) . '"');
+
+if (!$isRangeRequest && isset($_SERVER['HTTP_IF_NONE_MATCH']) && trim((string) $_SERVER['HTTP_IF_NONE_MATCH']) === $etag) {
+    http_response_code(304);
+    exit;
+}
+
+if ($totalSize === 0) {
+    http_response_code(200);
+    header('Content-Length: 0');
+    exit;
+}
 
 if ($isRangeRequest) {
     http_response_code(206);
@@ -206,5 +251,6 @@ if ($isRangeRequest) {
     header("Content-Length: $totalSize");
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'HEAD') exit;
 Encryption::streamFile($fullPath, $start, $length);
 exit;

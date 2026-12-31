@@ -1,0 +1,13 @@
+Telegram Web K components | GPL v3 | https://github.com/morethanwords/tweb
+Source revision 1ae8c3d000d58329e23e92a64edfe5a7ca48c83e (2026-12-28)
+Copyright the original Web K authors and contributors. See COPYING.txt.
+tgico.woff and pattern.svg from public/assets/fonts and public/assets/img are unchanged.
+Liquid Chat adaptations, 2026-12-30, in this directory are distributed under the same GPL v3.
+effects.js incorporates src/helpers/freeformGradient.ts and startRippleWave from
+src/components/ripple.ts with types removed, the timing curve of
+src/components/chat/gradientRenderer.ts and default colors in src/config/state.ts.
+The scheduler, canvas wiring and pointer lifecycle were adapted to the Liquid Chat DOM.
+icons.css maps src/icons.ts using local selectors. surface.css adapts src/scss/base.scss,
+partials/_ripple.scss and the layout measurements in src/helpers/updateColumnWidths.ts.
+These readable JS and CSS files are the editable source for the port.
+No Telegram account, API credentials or Telegram network connection are used.

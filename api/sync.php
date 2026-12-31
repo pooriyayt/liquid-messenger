@@ -5,9 +5,9 @@ if (!file_exists(__DIR__ . '/../includes/config.php') || (!file_exists(__DIR__ .
     exit;
 }
 require_once __DIR__ . '/../includes/config.php';
-require_once '../includes/functions.php';
-require_once '../includes/auth.php';
-require_once '../includes/chat_functions.php';
+require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/chat_functions.php';
 
 header('Content-Type: application/json');
 

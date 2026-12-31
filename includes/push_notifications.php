@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/dialog_preferences.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/functions.php';
 
@@ -308,5 +309,12 @@ function sendPushForMessage($senderId, $receiverId, $groupId, $channelId, $conn)
     if (!$targets) {
         return;
     }
-    sendPushNotificationsToUsers($targets, $conn);
+    $type = $channelId ? 'channel' : ($groupId ? 'group' : 'direct');
+    $id = (int)($channelId ?: ($groupId ?: $senderId));
+    try {
+        $targets = lc_dialog_push_targets($conn, $targets, $type, $id);
+        if ($targets) sendPushNotificationsToUsers($targets, $conn);
+    } catch (Throwable $e) {
+        error_log('Push dispatch unavailable: ' . $e->getCode());
+    }
 }

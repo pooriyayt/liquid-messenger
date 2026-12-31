@@ -37,10 +37,10 @@ services:
     container_name: liquid_chat_db
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_secret_change_me}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set this value in your local .env}
       MYSQL_DATABASE: ${DB_NAME:-liquid_chat}
       MYSQL_USER: ${DB_USER:-liquid_user}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-liquid_pass_change_me}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set this value in your local .env}
     volumes:
       - db_data:/var/lib/mysql
       - ./database_complete.sql:/docker-entrypoint-initdb.d/init.sql:ro

@@ -1,0 +1,15 @@
+Liquid Chat Web A Frontend Source (based on Ajaxy/telegram-tt v13.0.9, GPL-3.0-or-later)
+========================================================================================
+
+Requirements (build machine only; NO Node.js is required on the PHP/MySQL host):
+- Node.js 22+
+- npm
+
+Build steps:
+1. npm install
+2. npx vite build --base=./
+3. Copy the contents of `dist/` into your Liquid Chat host's `weba/` directory,
+   preserving `weba/session.php`, `weba/bridge.php`, `weba/features.php`,
+   `weba/extras.php`, `weba/asr_model.php`, `weba/migration.php`, `weba/.htaccess`,
+   `weba/speech-models/`, `weba/stickers/`, `weba/wallpapers/`, `weba/LICENSE`,
+   and `weba/NOTICE.txt`.

@@ -9,6 +9,12 @@
 (function () {
     'use strict';
 
+    // Dynamic text and quoted attributes in shell templates.
+    function escapeHtml(value) {
+        return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+    }
+
     function getChatApp() {
         return window.chatApp || window.chatManager || null;
     }
@@ -71,7 +77,7 @@
             }
 
             // Sync all drawer switches and scheme cards
-            document.querySelectorAll('.tg-night-switch, .tg-drawer-switch-row .tg-switch, .tg-switch').forEach((sw) => {
+            document.querySelectorAll('.tg-night-switch').forEach((sw) => {
                 sw.classList.toggle('active', scheme === 'dark');
             });
 
@@ -106,6 +112,7 @@
                 this.setupSlidingViews();
                 this.setupListObserver();
                 this.setupActiveChatObserver();
+                this.syncActiveChatItem();
                 this.syncActiveChatState();
                 this.setupMiddleSearch();
                 this.initMessageSelection();
@@ -165,7 +172,8 @@
                 delete welcomeMsg.dataset.tgStyled;
             }
 
-            this.filterChats('all');
+            this.filterChats('all', '');
+            getChatApp()?.renderConversations?.();
         }
 
         /* --------------------------------------------------------------------
@@ -192,27 +200,27 @@
             fields.forEach((f, idx) => {
                 const fId = f.id || `tg-field-${idx}`;
                 const fType = f.type || 'text';
-                const fVal = (f.value !== undefined && f.value !== null) ? String(f.value).replace(/"/g, '&quot;') : '';
-                const fPlace = (f.placeholder || '').replace(/"/g, '&quot;');
-                const fLabel = f.label ? `<label class="tg-dialog-label" for="${fId}">${f.label}</label>` : '';
+                const fVal = escapeHtml(f.value);
+                const fPlace = escapeHtml(f.placeholder);
+                const fLabel = f.label ? `<label class="tg-dialog-label" for="${escapeHtml(fId)}">${escapeHtml(f.label)}</label>` : '';
                 fieldsHtml += `
                     <div class="tg-dialog-field">
                         ${fLabel}
-                        <input class="tg-dialog-input" id="${fId}" type="${fType}" value="${fVal}" placeholder="${fPlace}" autocomplete="off" spellcheck="false" />
+                        <input class="tg-dialog-input" id="${escapeHtml(fId)}" type="${escapeHtml(fType)}" value="${fVal}" placeholder="${fPlace}" autocomplete="off" spellcheck="false" />
                     </div>
                 `;
             });
 
             overlay.innerHTML = `
                 <div class="tg-dialog-box" role="dialog" aria-modal="true">
-                    ${title ? `<div class="tg-dialog-title">${title}</div>` : ''}
-                    ${subtitle ? `<div class="tg-dialog-subtitle">${subtitle}</div>` : ''}
+                    ${title ? `<div class="tg-dialog-title">${escapeHtml(title)}</div>` : ''}
+                    ${subtitle ? `<div class="tg-dialog-subtitle">${escapeHtml(subtitle)}</div>` : ''}
                     <div class="tg-dialog-error" id="tg-dialog-error"></div>
                     <form class="tg-dialog-form" onsubmit="return false;">
                         ${fieldsHtml}
                         <div class="tg-dialog-actions">
-                            <button type="button" class="tg-dialog-btn tg-btn-cancel">${cancelText}</button>
-                            <button type="submit" class="tg-dialog-btn tg-btn-primary">${confirmText}</button>
+                            <button type="button" class="tg-dialog-btn tg-btn-cancel">${escapeHtml(cancelText)}</button>
+                            <button type="submit" class="tg-dialog-btn tg-btn-primary">${escapeHtml(confirmText)}</button>
                         </div>
                     </form>
                 </div>
@@ -275,7 +283,7 @@
                 const values = {};
                 fields.forEach((f, idx) => {
                     const fId = f.id || `tg-field-${idx}`;
-                    const input = overlay.querySelector(`#${fId}`);
+                    const input = overlay.querySelector(`#${CSS.escape(fId)}`);
                     values[f.id || fId] = input ? input.value : '';
                 });
 
@@ -525,9 +533,9 @@
             overlay.innerHTML = `
                 <div class="tg-drawer-panel">
                     <div class="tg-drawer-header">
-                        <img class="tg-drawer-avatar" id="tg-drawer-avatar" src="${avatarSrc}" alt="Avatar">
+                        <img class="tg-drawer-avatar" id="tg-drawer-avatar" src="${escapeHtml(avatarSrc)}" alt="Avatar">
                         <div>
-                            <div class="tg-drawer-name" id="tg-drawer-name">${userName}</div>
+                            <div class="tg-drawer-name" id="tg-drawer-name">${escapeHtml(userName)}</div>
                             <div class="tg-drawer-handle" id="tg-drawer-username">Account Menu</div>
                         </div>
                     </div>
@@ -561,6 +569,10 @@
                         <button class="tg-drawer-item" type="button" data-action="lock-app">
                             <svg class="icon" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
                             <span>Lock App</span>
+                        </button>
+                        <button class="tg-drawer-item tg-drawer-weba-link" type="button" data-action="open-modern-weba">
+                            <svg class="icon" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-5 3.6 1.9 5.7L12 16.5 7.1 20l1.9-5.7-5-3.6 6.1-1.9L12 3z"></path></svg>
+                            <span>Modern (Web A)</span>
                         </button>
                         <div class="tg-drawer-divider"></div>
                         <a href="logout" class="tg-drawer-item">
@@ -623,6 +635,9 @@
                                 window.showInAppToast('Please configure your Passcode to lock the app.', 'info');
                             }
                         }
+                    } else if (action === 'open-modern-weba') {
+                        try { localStorage.setItem('lc_client', 'weba'); } catch (_) {}
+                        window.location.assign('weba/');
                     }
                 });
             });
@@ -948,7 +963,7 @@
                         <div class="tg-view-header-title">Chat Settings & Themes</div>
                     </div>
                     <div class="tg-view-body">
-                        <span style="font-size: 14px; font-weight: 600; color: var(--tg-primary);">Telegram Scheme</span>
+                        <span style="font-size: 14px; font-weight: 600; color: var(--tg-primary);">Liquid Chat Themes</span>
                         <div class="tg-theme-cards" style="margin-top: 8px;">
                             <div class="tg-theme-card ${this.scheme === 'dark' ? 'active' : ''}" data-scheme="dark">
                                 <div class="tg-theme-card-preview night">
@@ -980,7 +995,7 @@
                                 <div class="tg-theme-card-preview theme-telegram-z">
                                     <div style="background: #2b5278; width: 60%; height: 16px; border-radius: 8px;"></div>
                                 </div>
-                                <div class="tg-theme-card-label">Telegram Z</div>
+                                <div class="tg-theme-card-label">Liquid Chat</div>
                             </div>
                             <div class="tg-theme-card" data-theme-key="dark">
                                 <div class="tg-theme-card-preview theme-dark">
@@ -1092,16 +1107,19 @@
                             }).catch(() => {});
                         }
 
-                        // Automatically refresh and navigate to main chat view
-                        setTimeout(() => {
-                            window.location.href = 'chat';
-                        }, 350);
+                        this.closeAllViews();
                     });
                 });
 
                 const fontSlider = chatSettingsView.querySelector('#tg-font-size-slider');
+                const textSize = Number(localStorage.getItem('lc.message-size'));
+                if (fontSlider && textSize >= 13 && textSize <= 18) {
+                    fontSlider.value = textSize;
+                    document.documentElement.style.setProperty('--message-text-size', textSize + 'px');
+                }
                 fontSlider?.addEventListener('input', (e) => {
                     const size = e.target.value;
+                    localStorage.setItem('lc.message-size', size);
                     document.documentElement.style.setProperty('--message-text-size', size + 'px');
                 });
             }
@@ -2031,11 +2049,11 @@
 
                     row.innerHTML = `
                         <div class="contact-avatar">
-                            <img src="${avatarSrc}" alt="${displayName}">
+                            <img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(displayName)}">
                         </div>
                         <div class="contact-info">
-                            <div class="contact-name">${displayName}</div>
-                            <div class="contact-status" style="font-size: 12px; color: ${contact.username ? 'var(--tg-primary)' : 'var(--tg-text-secondary)'};">${subText}</div>
+                            <div class="contact-name">${escapeHtml(displayName)}</div>
+                            <div class="contact-status" style="font-size: 12px; color: ${contact.username ? 'var(--tg-primary)' : 'var(--tg-text-secondary)'};">${escapeHtml(subText)}</div>
                         </div>
                     `;
 
@@ -2157,8 +2175,8 @@
                     const chip = document.createElement('div');
                     chip.className = 'tg-member-chip';
                     chip.innerHTML = `
-                        <img class="tg-member-chip-avatar" src="${avatarSrc}" alt="${name}">
-                        <span>${name}</span>
+                        <img class="tg-member-chip-avatar" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(name)}">
+                        <span>${escapeHtml(name)}</span>
                         <button type="button" class="tg-member-chip-remove" title="Remove">&times;</button>
                     `;
                     chip.querySelector('.tg-member-chip-remove').onclick = () => {
@@ -2215,11 +2233,11 @@
                     row.innerHTML = `
                         <div style="display: flex; align-items: center; gap: 12px;">
                             <div class="contact-avatar" style="width: 42px; height: 42px;">
-                                <img src="${avatarSrc}" alt="${displayName}">
+                                <img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(displayName)}">
                             </div>
                             <div class="contact-info">
-                                <div class="contact-name" style="font-size: 14.5px; font-weight: 500;">${displayName}</div>
-                                <div class="contact-status" style="font-size: 12px; color: ${contact.username ? 'var(--tg-primary)' : 'var(--tg-text-secondary)'};">${subText}</div>
+                                <div class="contact-name" style="font-size: 14.5px; font-weight: 500;">${escapeHtml(displayName)}</div>
+                                <div class="contact-status" style="font-size: 12px; color: ${contact.username ? 'var(--tg-primary)' : 'var(--tg-text-secondary)'};">${escapeHtml(subText)}</div>
                             </div>
                         </div>
                         <div class="tg-round-checkbox ${isSelected ? 'checked' : ''}">
@@ -2623,10 +2641,10 @@
 
             let html = `
                 <button class="tg-folder-tab ${this.currentFolder === 'all' ? 'active' : ''}" type="button" data-folder="all">
-                    <span>All</span>
+                    <span>All Chats</span>
                 </button>
                 <button class="tg-folder-tab ${this.currentFolder === 'direct' ? 'active' : ''}" type="button" data-folder="direct">
-                    <span>Personal</span>
+                    <span>Private</span>
                 </button>
                 <button class="tg-folder-tab ${this.currentFolder === 'group' ? 'active' : ''}" type="button" data-folder="group">
                     <span>Groups</span>
@@ -2635,16 +2653,16 @@
                     <span>Channels</span>
                 </button>
                 <button class="tg-folder-tab ${this.currentFolder === 'unread' ? 'active' : ''}" type="button" data-folder="unread">
-                    <span>Unread</span>
+                    <span>Unread</span><span class="tg-tab-badge" hidden></span>
                 </button>
             `;
 
             customFolders.forEach((cf) => {
                 const fKey = `custom-${cf.id}`;
                 const isActive = this.currentFolder === fKey;
-                const safeName = (cf.name || 'Folder').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                const safeName = escapeHtml(cf.name || 'Folder');
                 html += `
-                    <button class="tg-folder-tab ${isActive ? 'active' : ''}" type="button" data-folder="${fKey}">
+                    <button class="tg-folder-tab ${isActive ? 'active' : ''}" type="button" data-folder="${escapeHtml(fKey)}">
                         <span>${safeName}</span>
                     </button>
                 `;
@@ -2652,26 +2670,48 @@
 
             tabStrip.innerHTML = html;
             tabStrip.style.display = 'flex';
+            if (!tabStrip.querySelector('.tg-folder-tab.active') && app?.folders?.length) {
+                this.currentFolder = 'all';
+                tabStrip.firstElementChild.classList.add('active');
+                localStorage.setItem('tg_active_folder', 'all');
+            }
             this.folderTabsBar = tabStrip;
+            this.updateUnreadCount();
 
             tabStrip.querySelectorAll('.tg-folder-tab').forEach((tab) => {
+                tab.setAttribute('aria-pressed', String(tab.classList.contains('active')));
                 tab.onclick = () => {
                     tabStrip.querySelectorAll('.tg-folder-tab').forEach(t => t.classList.remove('active'));
                     tab.classList.add('active');
+                    tab.scrollIntoView({block: 'nearest', inline: 'nearest',
+                        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
                     this.currentFolder = tab.dataset.folder;
+                    tabStrip.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(button === tab)));
                     localStorage.setItem('tg_active_folder', this.currentFolder);
                     const app = getChatApp();
                     if (app && typeof app.renderConversations === 'function') {
                         app.renderConversations();
+                        return; // The list observer handles the new rows.
                     }
                     this.filterChats(this.currentFolder);
                 };
             });
 
             this.filterChats(this.currentFolder);
+            const selected = tabStrip.querySelector('.active');
+            if (selected) tabStrip.scrollLeft = Math.max(0, selected.offsetLeft - 24);
         }
 
-        filterChats(type, searchTerm = '') {
+        updateUnreadCount() {
+            const badge = this.folderTabsBar?.querySelector('[data-folder="unread"] .tg-tab-badge');
+            const chats = getChatApp()?.conversations;
+            if (!badge || !Array.isArray(chats)) return;
+            const count = chats.reduce((n, c) => n + (!c.is_archived && Number(c.is_unread || c.manual_unread) === 1 ? 1 : 0), 0);
+            badge.hidden = !count;
+            badge.textContent = count > 99 ? '99+' : String(count);
+        }
+
+        filterChats(type, searchTerm = document.getElementById('search-contacts')?.value || '') {
             this.currentFolder = type || 'all';
             const list = document.getElementById('conversations-list');
             if (!list) return;
@@ -2685,7 +2725,7 @@
                 if (item.classList.contains('global-search-item')) return;
                 let show = false;
 
-                if (type === 'all') {
+                if (app?.archiveOpen || type === 'all') {
                     show = true;
                 } else if (type === 'unread') {
                     const hasUnreadBadge = Boolean(item.querySelector('.unread-badge, .unread-count, .badge-unread'));
@@ -2717,12 +2757,12 @@
                 }
 
                 item.classList.toggle('tg-folder-hidden', !show);
-                item.style.setProperty('display', show ? 'flex' : 'none', 'important');
+                if (item.style.display) item.style.removeProperty('display');
                 if (show) visibleCount++;
             });
 
             let emptyEl = list.querySelector('.tg-folder-empty-state');
-            if (visibleCount === 0 && items.length > 0 && !term) {
+            if (visibleCount === 0 && items.length > 0 && !term && !list.querySelector('.global-search-item')) {
                 if (!emptyEl) {
                     emptyEl = document.createElement('div');
                     emptyEl.className = 'tg-folder-empty-state';
@@ -2759,6 +2799,7 @@
                 if (isOnlyEmptyState) return;
 
                 if (this.active) {
+                    this.updateUnreadCount();
                     this.filterChats(this.currentFolder);
                 }
                 this.syncActiveChatItem();
@@ -2766,7 +2807,10 @@
 
             this.listObserver.observe(list, { childList: true });
 
+            if (list.dataset.tgBound) return;
+            list.dataset.tgBound = '1';
             list.addEventListener('click', (e) => {
+                if (!this.active) return;
                 const item = e.target.closest('.contact-item, .chat-item');
                 if (item) {
                     this.syncActiveChatItem();
@@ -2815,8 +2859,7 @@
                 fab.title = 'New Message / Group';
                 fab.innerHTML = `
                     <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="12" y1="5" x2="12" y2="19"></line>
-                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                        <path d="M4 16.5 16.8 3.7a2.5 2.5 0 0 1 3.5 3.5L7.5 20 3 21zM14.5 6l3.5 3.5"/>
                     </svg>
                 `;
                 sidebar.appendChild(fab);
@@ -2900,8 +2943,8 @@
                     row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:10px 14px;';
                     row.innerHTML = `
                         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
-                            <span style="font-size:14px; font-weight:600; color:var(--tg-text);">${s.device || s.user_agent || 'Device'}</span>
-                            <span style="font-size:12px; color:var(--tg-text-secondary);">${s.ip_address || ''} • ${s.last_activity ? new Date(s.last_activity).toLocaleString() : 'Active'}</span>
+                            <span style="font-size:14px; font-weight:600; color:var(--tg-text);">${escapeHtml(s.device || s.user_agent || 'Device')}</span>
+                            <span style="font-size:12px; color:var(--tg-text-secondary);">${escapeHtml(s.ip_address || '')} • ${s.last_activity ? new Date(s.last_activity).toLocaleString() : 'Active'}</span>
                         </div>
                         ${s.is_current ? '<span style="font-size:12px; color:var(--tg-primary); font-weight:600;">Current</span>' : `
                         <button class="btn btn-sm btn-danger tg-revoke-session-btn" type="button" style="color:#ff595a; background:rgba(255,89,90,0.1); border:none; padding:4px 8px; border-radius:6px; cursor:pointer;">
@@ -2935,6 +2978,7 @@
         }
 
         initMessageSelection() {
+            if (this.selectedMessageIds) return;
             this.selectedMessageIds = new Set();
 
             document.addEventListener('click', (e) => {
@@ -2952,6 +2996,7 @@
         }
 
         enterSelectionMode(initialMessage) {
+            this.initMessageSelection();
             document.body.classList.add('tg-message-selection-mode');
             const chatMain = document.querySelector('.chat-main');
             if (!chatMain) return;
@@ -3005,6 +3050,8 @@
         }
 
         toggleMessageSelection(messageId, msgEl) {
+            messageId = Number(messageId);
+            if (!Number.isSafeInteger(messageId) || messageId < 1 || msgEl?.matches('.pending,.failed,.scheduled')) return;
             if (this.selectedMessageIds.has(messageId)) {
                 this.selectedMessageIds.delete(messageId);
                 if (msgEl) msgEl.classList.remove('is-selected');
@@ -3027,7 +3074,7 @@
         exitSelectionMode() {
             document.body.classList.remove('tg-message-selection-mode');
             document.querySelectorAll('.message.is-selected').forEach((m) => m.classList.remove('is-selected'));
-            this.selectedMessageIds.clear();
+            this.selectedMessageIds?.clear();
             const toolbar = document.querySelector('.tg-selection-toolbar');
             if (toolbar) {
                 toolbar.classList.remove('open');
@@ -3036,53 +3083,47 @@
         }
 
         async deleteSelectedMessages() {
-            const count = this.selectedMessageIds.size;
-            if (!count) return;
-            const confirmed = window.showInAppConfirm
-                ? await window.showInAppConfirm(`Are you sure you want to delete ${count} selected message(s)?`, 'Delete Messages', 'Delete', 'Cancel')
-                : true;
-            if (!confirmed) return;
-
+            const app = getChatApp();
+            const chat = app?.currentChat;
             const ids = Array.from(this.selectedMessageIds);
-            ids.forEach((id) => {
-                const el = document.getElementById('msg_' + id) ||
-                    document.getElementById('msg-' + id) ||
-                    document.querySelector(`[data-message-id="${id}"]`);
-                if (el) {
-                    this.animateSnap(el);
+            if (!ids.length || !chat || this.deletingSelection) return;
+            this.deletingSelection = true;
+            try {
+                const question = "Delete " + ids.length + " selected messages for everyone?";
+                const confirmed = window.showInAppConfirm
+                    ? await window.showInAppConfirm(question, "Delete messages", "Delete", "Cancel")
+                    : window.confirm(question);
+                if (!confirmed || app.currentChat !== chat) return;
+                const completed = [];
+                for (const id of ids) {
+                    try {
+                        const response = await window.ApiClient.fetch("delete_message", {
+                            method:"POST", headers:{"Content-Type":"application/json"},
+                            body:JSON.stringify({message_id:id, scope:"all"})
+                        });
+                        if (response.ok && (await response.json()).success) completed.push(id);
+                    } catch {}
                 }
-            });
-
-            for (const id of ids) {
-                try {
-                    await window.ApiClient.fetch('delete_message', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ message_id: id, scope: 'all' })
-                    });
-                } catch (err) {}
+                if (app.currentChat === chat) {
+                    this.exitSelectionMode();
+                    if (completed.length) app.applyDeletedMessages(completed);
+                }
+                if (completed.length !== ids.length) app.showToast("Deleted " + completed.length + " of " + ids.length);
+            } finally {
+                this.deletingSelection = false;
             }
-            if (window.chatApp && typeof window.chatApp.applyDeletedMessages === 'function') {
-                window.chatApp.applyDeletedMessages(ids);
-            } else {
-                ids.forEach((id) => {
-                    const el = document.getElementById('msg_' + id) ||
-                        document.getElementById('msg-' + id) ||
-                        document.querySelector(`[data-message-id="${id}"]`);
-                    el?.remove();
-                });
-            }
-            this.exitSelectionMode();
         }
 
         forwardSelectedMessages() {
-            const ids = Array.from(this.selectedMessageIds);
-            if (!ids.length) return;
-            const firstId = ids[0];
-            const msg = window.chatApp?.messageCache?.get(firstId);
-            if (msg && window.chatApp?.openForwardModal) {
-                window.chatApp.openForwardModal(msg);
+            const app = getChatApp();
+            if (!app) return;
+            const ids = Array.from(this.selectedMessageIds).sort((a,b) => a-b);
+            const messages = ids.map(id => app.messageCache.get(id)).filter(Boolean);
+            if (!ids.length || messages.length !== ids.length) {
+                app.showToast("A selected message is no longer available");
+                return;
             }
+            app.openForwardModal(messages[0], messages);
             this.exitSelectionMode();
         }
 
@@ -3189,7 +3230,7 @@
                 middleSearch.classList.remove('active');
             }
             const app = getChatApp();
-            if (app && app.chatSearch) {
+            if (app?.chatSearch?.query) {
                 app.chatSearch.query = '';
                 app.updateSearchHighlights('');
             }
@@ -3246,6 +3287,10 @@
 
         animateSnap(element) {
             if (!element) return false;
+            if (!this.active || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                element.remove();
+                return true;
+            }
             // Target the actual message bubble element rather than the full-width row!
             const bubbleEl = element.querySelector('.message-bubble') ||
                              element.querySelector('.bubble') ||
@@ -3420,7 +3465,10 @@
             const chatMain = document.querySelector('.chat-main');
             if (!chatMain) return;
 
+            if (this.audioBound) return;
+            this.audioBound = true;
             document.addEventListener('play', (e) => {
+                if (!this.active) return;
                 if (!e.target || e.target.tagName !== 'AUDIO') return;
                 const audio = e.target;
                 const msgEl = audio.closest('.message');
@@ -3542,6 +3590,7 @@
            8. Chat Info Sidebar (Right Panel)
            -------------------------------------------------------------------- */
         setupInfoSidebar() {
+            if (this.infoSidebar?.isConnected) return;
             const chatMain = document.querySelector('.chat-main');
             if (!chatMain) return;
 
@@ -3702,7 +3751,8 @@
 
             document.addEventListener('click', (e) => {
                 if (!this.active) return;
-                const infoTrigger = e.target.closest('#chat-topbar-info-btn, .chat-topbar-info, #chat-topbar-avatar, #chat-topbar-title, #chat-topbar-subtitle, .chat-topbar-title, .chat-topbar-avatar, .chat-topbar-info-btn');
+                // The title already uses LiquidChat.handleTopbarInfoClick.
+                const infoTrigger = e.target.closest('#chat-topbar-avatar');
                 if (infoTrigger && document.getElementById('chat-topbar')?.contains(infoTrigger)) {
                     e.preventDefault();
                     this.toggleInfoSidebar();
@@ -3780,6 +3830,7 @@
         window.telegramZThemeInstance = window.telegramZShell;
 
         document.addEventListener('click', (e) => {
+            if (!window.telegramZShell?.active) return;
             const closeBtn = e.target.closest('#chat-topbar-close, .chat-topbar-close');
             if (closeBtn) {
                 e.preventDefault();

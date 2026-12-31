@@ -20,7 +20,7 @@ require_once __DIR__ . '/security_headers.php';
 // Database credentials
 define('DB_HOST', 'localhost');
 define('DB_USERNAME', 'liquid_user');
-define('DB_PASSWORD', 'your_secure_database_password_here');
+define('DB_PASSWORD', getenv('DB_PASSWORD') ?: '');
 define('DB_NAME', 'liquid_chat');
 
 // Establish Connection with exception suppression to prevent HTTP 500 crashes
@@ -58,7 +58,7 @@ define('VOICE_UPLOAD_URL', UPLOAD_URL . 'voice/');
 define('FILE_UPLOAD_URL', UPLOAD_URL . 'files/');
 
 // Server-side encryption key (32 bytes base64). Generate with: openssl rand -base64 32
-define('APP_ENC_KEY', 'CHANGE_THIS_TO_A_RANDOM_BASE64_32_BYTES_KEY=');
+define('APP_ENC_KEY', getenv('APP_ENC_KEY') ?: '');
 
 // Set timezone
 date_default_timezone_set('UTC');

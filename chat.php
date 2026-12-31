@@ -20,6 +20,20 @@ if (!$currentUser) {
     redirect('login');
 }
 
+if (is_file(__DIR__.'/weba/migration.php')) {
+    require_once __DIR__.'/weba/migration.php';
+    try { lc_weba_migrate($conn); }
+    catch (Throwable $e) {
+        error_log('Web A migration error ' . (int)$e->getCode());
+        if (!isset($_GET['classic'])) {
+            http_response_code(503);
+            exit('Database update pending. Import LiquidChat-A-Migration.sql in phpMyAdmin and refresh. <a href="?classic=1">Open Classic</a>');
+        }
+    }
+}
+if (empty($_SESSION['lc_dialog_csrf'])) {
+    $_SESSION['lc_dialog_csrf'] = bin2hex(random_bytes(32));
+}
 $currentUserDisplayName = trim((string) ($currentUser['full_name'] ?? ''));
 if ($currentUserDisplayName === '') {
     $currentUserDisplayName = trim((string) ($currentUser['username'] ?? 'User'));
@@ -76,9 +90,25 @@ if ($currentUserProfilePic === '' || $normalizedCurrentPic === 'default.png' || 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Liquid Chat - Conversations</title>
+    <?php if (is_file(__DIR__.'/weba/index.html')): ?>
+    <script>
+    (() => {
+      try {
+        const params = new URLSearchParams(location.search);
+        if (params.get('classic') === '1') localStorage.setItem('lc_client','classic');
+        if (params.get('modern') === '1' || params.get('client') === 'weba') localStorage.setItem('lc_client','weba');
+        if (!params.has('classic') && !location.hash && isSecureContext &&
+            window.indexedDB && localStorage.getItem('lc_client') !== 'classic') {
+          location.replace(new URL('weba/',location.href));
+        }
+      } catch (_) {}
+    })();
+    </script>
+    <?php endif; ?>
     <meta name="user-id" content="<?php echo $currentUser['user_id']; ?>">
     <meta name="user-name" content="<?php echo htmlspecialchars($currentUser['full_name'] ?? '', ENT_QUOTES); ?>">
     <meta name="user-username" content="<?php echo htmlspecialchars($currentUser['username'] ?? '', ENT_QUOTES); ?>">
+    <meta name="dialog-token" content="<?= htmlspecialchars($_SESSION['lc_dialog_csrf'], ENT_QUOTES); ?>">
     <meta name="user-bio" content="<?php echo htmlspecialchars($currentUser['bio'] ?? '', ENT_QUOTES); ?>">
     <?php
     $vStyle = file_exists(__DIR__ . '/css/style.css') ? filemtime(__DIR__ . '/css/style.css') : time();
@@ -88,11 +118,16 @@ if ($currentUserProfilePic === '' || $normalizedCurrentPic === 'default.png' || 
     $vApiJs = file_exists(__DIR__ . '/js/api-client.js') ? filemtime(__DIR__ . '/js/api-client.js') : time();
     $vChatJs = file_exists(__DIR__ . '/js/chat.js') ? filemtime(__DIR__ . '/js/chat.js') : time();
     ?>
-    <script src="js/theme.js?v=<?php echo $vThemeJs; ?>"></script>
     <script src="js/telegram-z.js?v=<?php echo $vTgJs; ?>" defer></script>
+    <script src="js/theme.js?v=<?php echo $vThemeJs; ?>"></script>
     <script src="js/api-client.js?v=<?php echo $vApiJs; ?>"></script>
     <link rel="stylesheet" href="css/style.css?v=<?php echo $vStyle; ?>">
     <link rel="stylesheet" href="css/telegram-z.css?v=<?php echo $vTgCss; ?>">
+    <link rel="stylesheet" href="css/messenger.css?v=<?= filemtime(__DIR__ . '/css/messenger.css') ?>">
+    <link rel="stylesheet" href="assets/webk/icons.css?v=<?= filemtime(__DIR__ . '/assets/webk/icons.css') ?>">
+    <link rel="stylesheet" href="assets/webk/surface.css?v=<?= filemtime(__DIR__ . '/assets/webk/surface.css') ?>">
+    <script defer src="assets/webk/effects.js?v=<?= filemtime(__DIR__ . '/assets/webk/effects.js') ?>"></script>
+    <script defer src="js/messenger.js?v=<?= filemtime(__DIR__ . '/js/messenger.js') ?>"></script>
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="alternate icon" href="favicon.ico">
     <?php include 'includes/pwa_head.php'; ?>
 </head>
@@ -129,6 +164,11 @@ if ($currentUserProfilePic === '' || $normalizedCurrentPic === 'default.png' || 
                     <button class="dropdown-item" id="lock-app-btn" type="button">
                         <svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg> Lock App
                     </button>
+                    <?php if (is_file(__DIR__.'/weba/index.html')): ?>
+                    <button class="dropdown-item" id="open-modern-weba-btn" type="button">
+                        <svg class="icon" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 10.7l-5 3.6 1.9 5.7L12 16.5 7.1 20l1.9-5.7-5-3.6 6.1-1.9L12 3z"></path></svg> Modern (Web A)
+                    </button>
+                    <?php endif; ?>
                     <a href="logout" class="dropdown-item">
                         <svg class="icon" aria-hidden="true"><use href="#icon-logout"></use></svg> Logout
                     </a>
@@ -161,7 +201,7 @@ if ($currentUserProfilePic === '' || $normalizedCurrentPic === 'default.png' || 
             <div class="d-flex justify-between py-10 px-20 tabs-row">
                 <div class="tab active" data-tab="conversations">Chats</div>
                 <div class="new-chat">
-                    <button class="btn btn-icon" id="new-chat-btn">
+                    <button class="btn btn-icon" id="new-chat-btn" aria-label="New chat">
                         <svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>
                     </button>
                     <div class="chat-dropdown" id="chat-dropdown">
@@ -261,12 +301,12 @@ if ($currentUserProfilePic === '' || $normalizedCurrentPic === 'default.png' || 
                     <input type="password" name="trap_password" autocomplete="current-password" tabindex="-1" aria-hidden="true">
                 </form>
                 <div class="chat-input-box">
-                    <button class="btn btn-icon" id="emoji-btn">
+                    <button class="btn btn-icon" id="emoji-btn" aria-label="Emoji">
                         <svg class="icon" aria-hidden="true"><use href="#icon-smile"></use></svg>
                     </button>
-                    <textarea id="message-input" name="chat_message" form="composer-autofill-trap" placeholder="Type a message..." autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="send" rows="1" data-lpignore="true" data-form-type="other" data-1p-ignore="true" data-bwignore="true"></textarea>
+                    <textarea id="message-input" aria-label="Message" name="chat_message" form="composer-autofill-trap" dir="auto" placeholder="Message" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="send" rows="1" data-lpignore="true" data-form-type="other" data-1p-ignore="true" data-bwignore="true"></textarea>
                     <div class="chat-input-actions">
-                        <button class="btn btn-icon" id="attach-btn">
+                        <button class="btn btn-icon" id="attach-btn" aria-label="Attach file">
                             <svg class="icon" aria-hidden="true"><use href="#icon-paperclip"></use></svg>
                         </button>
                         <input type="file" id="file-input" style="display: none;" multiple>
@@ -281,7 +321,7 @@ if ($currentUserProfilePic === '' || $normalizedCurrentPic === 'default.png' || 
                         <button class="btn btn-icon" id="schedule-btn" type="button" title="Send later">
                             <svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>
                         </button>
-                        <button class="btn btn-icon" id="send-btn">
+                        <button class="btn btn-icon" id="send-btn" aria-label="Send message">
                             <svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg>
                         </button>
                     </div>

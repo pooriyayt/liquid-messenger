@@ -525,17 +525,6 @@ class LiquidChat {
         chatMain.insertBefore(topbar, chatMain.firstChild);
       }
     }
-    const directCloseBtn = topbar.querySelector("#chat-topbar-close");
-    if (directCloseBtn && !directCloseBtn.dataset.boundDirect) {
-      directCloseBtn.dataset.boundDirect = "1";
-      directCloseBtn.onclick = (e) => {
-        if (e) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-        this.closeCurrentChat();
-      };
-    }
     let pinnedBanner = document.getElementById("pinned-banner");
     if (!pinnedBanner) {
       pinnedBanner = document.createElement("div");
@@ -1163,6 +1152,14 @@ class LiquidChat {
       '<div class="menu-item" data-action="delete-chat-all">' +
       this.iconHtml("trash") +
       " Delete for everyone</div>";
+    for (const action of ["manual_unread", "muted", "archived"]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "menu-item dialog-preference";
+      button.dataset.action = action;
+      button.innerHTML = '<span class="preference-icon" aria-hidden="true"></span><span></span>';
+      chatMenu.prepend(button);
+    }
     document.body.appendChild(chatMenu);
 
     const reactionPicker = document.createElement("div");
@@ -2031,11 +2028,11 @@ class LiquidChat {
 
       item.innerHTML = `
         <div class="contact-avatar">
-          <img src="${avatarSrc}" alt="${displayName}">
+          <img src="${this.escapeHtml(String(avatarSrc))}" alt="${this.escapeHtml(String(displayName))}">
         </div>
         <div class="contact-info">
-          <div class="contact-name">${displayName}</div>
-          <div class="contact-preview" style="color: var(--tg-primary, var(--primary-color)); font-size: 12px;">${usernameText}</div>
+          <div class="contact-name">${this.escapeHtml(String(displayName))}</div>
+          <div class="contact-preview" style="color: var(--tg-primary, var(--primary-color)); font-size: 12px;">${this.escapeHtml(String(usernameText))}</div>
         </div>
       `;
       item.addEventListener("click", () => {
@@ -2054,11 +2051,11 @@ class LiquidChat {
       const avatarSrc = this.getAvatarUrl(group.group_pic, group.group_name, { type: "group" });
       item.innerHTML = `
         <div class="contact-avatar group-avatar">
-          <img src="${avatarSrc}" alt="${group.group_name}">
+          <img src="${this.escapeHtml(String(avatarSrc))}" alt="${this.escapeHtml(String(group.group_name))}">
         </div>
         <div class="contact-info">
-          <div class="contact-name">${group.group_name}</div>
-          <div class="contact-preview" style="color: var(--text-muted); font-size: 12px;">Public Group • ${group.members_count || 1} members</div>
+          <div class="contact-name">${this.escapeHtml(String(group.group_name))}</div>
+          <div class="contact-preview" style="color: var(--text-muted); font-size: 12px;">Public Group • ${this.escapeHtml(String(group.members_count || 1))} members</div>
         </div>
       `;
       item.addEventListener("click", () => {
@@ -2077,11 +2074,11 @@ class LiquidChat {
       const avatarSrc = this.getAvatarUrl(channel.channel_pic, channel.channel_name, { type: "channel" });
       item.innerHTML = `
         <div class="contact-avatar channel-avatar">
-          <img src="${avatarSrc}" alt="${channel.channel_name}">
+          <img src="${this.escapeHtml(String(avatarSrc))}" alt="${this.escapeHtml(String(channel.channel_name))}">
         </div>
         <div class="contact-info">
-          <div class="contact-name">${channel.channel_name}</div>
-          <div class="contact-preview" style="color: var(--text-muted); font-size: 12px;">Channel • ${channel.subscribers_count || 1} subscribers</div>
+          <div class="contact-name">${this.escapeHtml(String(channel.channel_name))}</div>
+          <div class="contact-preview" style="color: var(--text-muted); font-size: 12px;">Channel • ${this.escapeHtml(String(channel.subscribers_count || 1))} subscribers</div>
         </div>
       `;
       item.addEventListener("click", () => {
@@ -2377,23 +2374,45 @@ class LiquidChat {
   }
 
   toggleMuteCurrentChat() {
-    if (!this.currentChat) {
-      return;
-    }
-    const chatKey = this.getChatKeyFromChat(this.currentChat);
-    if (!chatKey) {
-      return;
-    }
-    if (this.mutedChats.has(chatKey)) {
-      this.mutedChats.delete(chatKey);
-      this.persistMutedChats();
-      this.syncMuteFlagsToConversations();
-      this.showToast("Chat unmuted");
-    } else {
-      this.mutedChats.set(chatKey, true);
-      this.persistMutedChats();
-      this.syncMuteFlagsToConversations();
-      this.showToast("Chat muted");
+    const conversation = this.getCurrentConversation();
+    if (conversation) return this.saveDialogPreference(conversation, "muted", !this.isConversationMuted(conversation));
+  }
+
+  async saveDialogPreference(chat, field, value, quiet = false) {
+    const key = this.getConversationKey(chat);
+    const requestKey = key + ":" + field;
+    this.preferenceWrites ??= new Set();
+    if (this.preferenceWrites.has(requestKey)) return;
+    this.preferenceWrites.add(requestKey);
+    try {
+      const result = await window.ApiClient.fetch("dialog_preference", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Dialog-Token": document.querySelector('meta[name="dialog-token"]')?.content || ""
+        },
+        body: JSON.stringify({chatType:chat.type, chatId:Number(this.getConversationId(chat)), field, value})
+      });
+      if (!result.ok || !(await result.json()).success) throw new Error("Preference not saved");
+      const current = this.getConversationByKey(key) || chat;
+      const column = field === "manual_unread" ? field : "is_" + field;
+      current[column] = chat[column] = Number(value);
+      if (field === "muted") {
+        if (value) this.mutedChats.set(key, true);
+        else this.mutedChats.delete(key);
+        this.syncMuteFlagsToConversations();
+        this.persistMutedChats();
+      }
+      this.persistConversationsCache();
+      await this.renderConversations();
+      if (!quiet) {
+        const labels = {archived:["Chat restored","Chat archived"], muted:["Unmuted","Muted"], manual_unread:["Mark cleared","Marked as unread"]};
+        this.showToast(labels[field][Number(value)]);
+      }
+    } catch (err) {
+      this.showToast("Could not save the change. Please try again.");
+    } finally {
+      this.preferenceWrites.delete(requestKey);
     }
   }
 
@@ -2738,6 +2757,11 @@ class LiquidChat {
       this.activeFolderId = null;
     }
     this.renderFolderBar();
+    if (window.telegramZShell?.active) {
+      const shell = window.telegramZShell;
+      shell.setupFolderTabs();
+      if (shell.currentFolder.startsWith("custom-")) this.renderConversations();
+    }
   }
 
   renderFolderBar() {
@@ -2783,6 +2807,8 @@ class LiquidChat {
       ? this.conversations.slice()
       : [];
 
+    if (this.archiveOpen) return items.filter(chat => chat.is_archived);
+    items = items.filter(chat => !chat.is_archived);
     if (window.telegramZShell && window.telegramZShell.active && window.telegramZShell.currentFolder) {
       const tgFolder = window.telegramZShell.currentFolder;
       if (tgFolder === "direct") {
@@ -2792,7 +2818,7 @@ class LiquidChat {
       } else if (tgFolder === "channel") {
         items = items.filter(c => c.type === "channel");
       } else if (tgFolder === "unread") {
-        items = items.filter(c => Number(c.is_unread || 0) === 1);
+        items = items.filter(c => Number(c.is_unread || c.manual_unread || 0) === 1);
       } else if (tgFolder.startsWith("custom-")) {
         const fId = parseInt(tgFolder.replace("custom-", ""), 10);
         const assigned = this.folderAssignments.get(fId) || new Set();
@@ -2814,7 +2840,7 @@ class LiquidChat {
     }
     if (this.folderFilters.unreadOnly) {
       items = items.filter(
-        (conversation) => Number(conversation.is_unread || 0) === 1,
+        (conversation) => Number(conversation.is_unread || conversation.manual_unread || 0) === 1,
       );
     }
     return this.sanitizeConversations(items);
@@ -4793,6 +4819,13 @@ class LiquidChat {
       const previousSnapshot = this.conversations.slice();
       if (sanitized.length) {
         this.conversations = sanitized;
+        for (const chat of sanitized) {
+          if (chat.is_muted == null) continue;
+          const id = this.getConversationKey(chat);
+          if (Number(chat.is_muted)) this.mutedChats.set(id, true);
+          else this.mutedChats.delete(id);
+        }
+        this.persistMutedChats();
         this.syncMuteFlagsToConversations();
         await this.renderConversations();
         this.persistConversationsCache();
@@ -4847,16 +4880,27 @@ class LiquidChat {
   }
 
   async renderConversations() {
-    this.elements.conversationsList.innerHTML = "";
+    const rows = document.createDocumentFragment();
     let rendered = 0;
+    const archived = this.conversations.filter(chat => chat.is_archived);
+    if (!archived.length) this.archiveOpen = false;
     const list = this.getFilteredConversations();
+    const archiveBar = document.getElementById("archive-bar");
+    if (archiveBar) {
+      archiveBar.hidden = !archived.length;
+      archiveBar.classList.toggle("showing", !!this.archiveOpen);
+      archiveBar.setAttribute("aria-pressed", String(!!this.archiveOpen));
+      archiveBar.querySelector(".archive-label").textContent = this.archiveOpen ? "Back to chats" : "Archived Chats";
+      archiveBar.querySelector(".archive-total").textContent = String(archived.length);
+    }
+    document.querySelector(".chat-sidebar")?.classList.toggle("archive-open", !!this.archiveOpen);
     for (const conversation of list) {
       try {
         const item = this.createConversationItem(conversation);
         if (!item) {
           continue;
         }
-        this.elements.conversationsList.appendChild(item);
+        rows.appendChild(item);
         this.updateConversationPreview(item, conversation);
         this.updateConversationPresenceIndicator(item, conversation);
         rendered += 1;
@@ -4864,7 +4908,9 @@ class LiquidChat {
         // skip invalid conversation entries
       }
     }
-    if (!rendered) {
+    if (rendered) {
+      this.elements.conversationsList.replaceChildren(rows);
+    } else {
       this.elements.conversationsList.innerHTML =
         '<p class="text-center">No conversations yet</p>';
     }
@@ -4876,6 +4922,17 @@ class LiquidChat {
     const chatId = this.getConversationId(conversation);
     item.dataset.chatId = String(chatId);
     item.dataset.chatType = conversation.type;
+    item.tabIndex = 0;
+    item.setAttribute("role", "button");
+    item.addEventListener("keydown", event => {
+      if (event.target === item && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        item.click();
+      }
+    });
+    if (this.currentChat?.type === conversation.type && String(this.currentChat.id) === String(chatId)) {
+      item.classList.add("active");
+    }
     item.dataset.name = this.getConversationName(conversation).toLowerCase();
 
     if (conversation.is_pinned) {
@@ -4939,7 +4996,11 @@ class LiquidChat {
 
     const name = document.createElement("div");
     name.className = "contact-name";
-    name.textContent = this.getConversationName(conversation);
+    const label = document.createElement("span");
+    label.className = "chat-label";
+    label.dir = "auto";
+    label.textContent = this.getConversationName(conversation);
+    name.appendChild(label);
     if (conversation.type === "direct") {
       const status = document.createElement("span");
       status.className =
@@ -4967,6 +5028,19 @@ class LiquidChat {
 
     item.appendChild(avatar);
     item.appendChild(info);
+    if (conversation.message_date) {
+      const date = new Date(conversation.message_date);
+      if (Number.isFinite(date.getTime())) {
+        this.rowClock ??= new Intl.DateTimeFormat([], {hour: "2-digit", minute: "2-digit",hourCycle:"h23"});
+        this.rowCalendar ??= new Intl.DateTimeFormat([], {month: "short", day: "numeric"});
+        const stamp = document.createElement("time");
+        stamp.className = "conversation-time";
+        stamp.dateTime = date.toISOString();
+        stamp.textContent = (date.toDateString() === new Date().toDateString()
+          ? this.rowClock : this.rowCalendar).format(date);
+        item.appendChild(stamp);
+      }
+    }
 
     if (conversation.is_pinned) {
       const pin = document.createElement("span");
@@ -4974,9 +5048,22 @@ class LiquidChat {
       pin.innerHTML = this.iconHtml("pin");
       item.appendChild(pin);
     }
-    if (Number(conversation.is_unread || 0) === 1) {
+    if (Number(conversation.is_unread || conversation.manual_unread || 0) === 1) {
       item.classList.add("unread");
     }
+    if (this.isConversationMuted(conversation)) {
+      const mute = document.createElement("span");
+      mute.className = "dialog-muted";
+      mute.setAttribute("aria-label", "Muted");
+      name.appendChild(mute);
+    }
+    item.addEventListener("keydown", e => {
+      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+        e.preventDefault();
+        const rect = item.getBoundingClientRect();
+        this.showChatMenu({clientX:rect.right - 28, clientY:rect.top}, conversation);
+      }
+    });
 
     item.addEventListener("click", () => {
       this.openChat(chatId, conversation.type, conversation);
@@ -5198,6 +5285,7 @@ class LiquidChat {
         this.userId = parseInt(userMeta.content, 10);
       }
     }
+    if (document.body.classList.contains("tg-message-selection-mode")) window.TelegramZ?.exitSelectionMode();
     const resolvedId = chatType === "saved" ? (this.userId || chatId) : chatId;
     const chatKey = `${chatType}:${resolvedId}`;
     if (this._openingChatKey === chatKey && this.currentChat && String(this.currentChat.id) === String(resolvedId)) {
@@ -5226,6 +5314,9 @@ class LiquidChat {
         meta: resolvedMeta,
       };
 
+      if (resolvedMeta?.manual_unread) {
+        this.saveDialogPreference(resolvedMeta, "manual_unread", false, true);
+      }
       // Instant synchronous UI activation
       document.body.classList.add("has-active-chat");
       const chatContainer = document.querySelector(".chat-container");
@@ -6901,6 +6992,7 @@ class LiquidChat {
       try {
         const messageEl = await this.buildMessageElement(message);
         if (messageEl) {
+          if (!fromCache && messages.length === 1) messageEl.classList.add("just-arrived");
           if (
             this.elements.typingBubble &&
             this.elements.typingBubble.parentNode ===
@@ -8076,6 +8168,8 @@ class LiquidChat {
       wrapper.classList.add("channel-post");
     }
     wrapper.dataset.messageId = message.message_id;
+    wrapper.dataset.author = String(message.sender_id || "");
+    wrapper.dataset.sent = String(Date.parse(message.created_at) || 0);
     const anchorId = this.getMessageAnchorId(message);
     if (anchorId) {
       wrapper.id = anchorId;
@@ -8094,7 +8188,7 @@ class LiquidChat {
       wrapper.classList.add("message-video-note");
     }
 
-    if (!isOutgoing && !isChannelMessage) {
+    if (!isOutgoing && !isChannelMessage && this.currentChat?.type === "group") {
       const avatar = document.createElement("div");
       avatar.className = "message-avatar";
       const img = document.createElement("img");
@@ -8348,6 +8442,7 @@ class LiquidChat {
 
     const time = document.createElement("span");
     const timeValue = message._scheduled_at || message.created_at;
+    time.className = "message-time";
     time.textContent = this.formatTime(timeValue);
     if (message._scheduled_at) {
       time.title = `Scheduled for ${this.formatFullDateTime(message._scheduled_at)}`;
@@ -8412,6 +8507,15 @@ class LiquidChat {
       this.showMessageMenu(event, message);
     });
 
+    let gesture = null;
+    const finishGesture = (commit = false) => {
+      if (!gesture) return;
+      const reply = commit && gesture.distance >= 58 && wrapper.isConnected;
+      gesture = null;
+      bubble.style.removeProperty("--swipe");
+      wrapper.classList.remove("swiping", "reply-ready");
+      if (reply) this.setReply(message);
+    };
     let pressTimer = null;
     const clearPressTimer = () => {
       if (pressTimer) {
@@ -8426,7 +8530,13 @@ class LiquidChat {
           return;
         }
         const touch = event.touches[0];
+        if (!message._failed && !message._scheduled && !this.elements.messageInput.disabled &&
+            !document.body.classList.contains("tg-message-selection-mode") &&
+            !event.target.closest("button, a, video, audio, input, pre, .message-reactions")) {
+          gesture = { x: touch.clientX, y: touch.clientY, distance: 0 };
+        }
         pressTimer = setTimeout(() => {
+          finishGesture();
           const fakeEvent = {
             clientX: touch.clientX,
             clientY: touch.clientY,
@@ -8438,9 +8548,28 @@ class LiquidChat {
       },
       { passive: true },
     );
-    wrapper.addEventListener("touchend", clearPressTimer);
-    wrapper.addEventListener("touchmove", clearPressTimer);
-    wrapper.addEventListener("touchcancel", clearPressTimer);
+    wrapper.addEventListener("touchend", () => {
+      clearPressTimer();
+      finishGesture(true);
+    });
+    wrapper.addEventListener("touchmove", event => {
+      clearPressTimer();
+      if (!gesture) return;
+      const touch = event.touches[0];
+      if (event.touches.length !== 1 || Math.abs(touch.clientY - gesture.y) > 24) {
+        finishGesture();
+        return;
+      }
+      gesture.distance = Math.max(0, gesture.x - touch.clientX);
+      if (gesture.distance < 8 && !wrapper.classList.contains("swiping")) return;
+      wrapper.classList.add("swiping");
+      wrapper.classList.toggle("reply-ready", gesture.distance >= 58);
+      bubble.style.setProperty("--swipe", -Math.min(74,gesture.distance) + "px");
+    }, { passive:true });
+    wrapper.addEventListener("touchcancel", () => {
+      clearPressTimer();
+      finishGesture();
+    });
 
     wrapper.addEventListener("dblclick", (event) => {
       if (message._pending || message._failed) {
@@ -14470,11 +14599,17 @@ class LiquidChat {
       return;
     }
     this.elements.chatMenu.style.display = "block";
-    this.positionFloatingMenu(
-      this.elements.chatMenu,
-      event.clientX,
-      event.clientY,
-    );
+    const prefs = {
+      archived: [!!conversation.is_archived, "Archive", "Unarchive"],
+      muted: [this.isConversationMuted(conversation), "Mute", "Unmute"],
+      manual_unread: [!!conversation.manual_unread, "Mark as unread", "Clear unread mark"]
+    };
+    this.elements.chatMenu.querySelectorAll(".dialog-preference").forEach(btn => {
+      const [enabled, off, on] = prefs[btn.dataset.action];
+      btn.dataset.enabled = String(enabled);
+      btn.lastElementChild.textContent = enabled ? on : off;
+      btn.style.display = btn.dataset.action === "manual_unread" && Number(conversation.is_unread) ? "none" : "flex";
+    });
     this.elements.chatMenu.dataset.chatId = String(
       this.getConversationId(conversation),
     );
@@ -14535,6 +14670,7 @@ class LiquidChat {
       deleteMe.style.display = "flex";
       deleteAll.style.display = "none";
     }
+    this.positionFloatingMenu(this.elements.chatMenu, event.clientX, event.clientY);
   }
 
   showReactionPicker(event, message) {
@@ -15020,7 +15156,7 @@ class LiquidChat {
     }
     let canSendText = true;
     let canSendMedia = true;
-    let placeholder = "Type a message...";
+    let placeholder = "Message";
     if (conversation.type === "group") {
       const perms = this.getGroupPermissionsFromConversation(conversation);
       canSendText = !!perms.can_send_messages;
@@ -15211,6 +15347,11 @@ class LiquidChat {
   }
 
   async handleChatMenuAction(action, conversation) {
+    if (["archived", "muted", "manual_unread"].includes(action)) {
+      const active = action === "muted" ? this.isConversationMuted(conversation)
+        : !!conversation[action === "archived" ? "is_archived" : action];
+      return this.saveDialogPreference(conversation, action, !active);
+    }
     if (action === "pin") {
       await this.pinChat(conversation, "pin");
     } else if (action === "unpin") {
@@ -15467,6 +15608,7 @@ class LiquidChat {
   }
 
   closeCurrentChat() {
+    if (document.body.classList.contains("tg-message-selection-mode")) window.TelegramZ?.exitSelectionMode();
     this._openChatToken = (this._openChatToken || 0) + 1;
     this.currentChat = null;
     this._openingChatKey = null;
@@ -15808,12 +15950,13 @@ class LiquidChat {
     }
   }
 
-  openForwardModal(message) {
+  openForwardModal(message, messages = [message]) {
     if (this.isContentProtected()) {
       this.showToast("Forwarding is disabled for this chat");
       return;
     }
     this.forwardMessage = message;
+    this.forwardBatch = messages;
     if (this.elements.forwardModal) {
       this.elements.forwardModal.style.display = "flex";
       const content =
@@ -15830,6 +15973,7 @@ class LiquidChat {
       this.elements.forwardModal.style.display = "none";
     }
     this.forwardMessage = null;
+    this.forwardBatch = null;
   }
 
   renderForwardList() {
@@ -15908,20 +16052,25 @@ class LiquidChat {
       item.appendChild(avatar);
       item.appendChild(info);
       item.addEventListener("click", async () => {
-        if (this.forwardMessage) {
-          const success = await this.forwardMessageToChat(this.forwardMessage, {
-            id: this.getConversationId(conversation),
-            type: conversation.type,
-          });
-          if (success) {
-            const label =
-              conversation.type === "direct" && conversation.username
-                ? "@" + conversation.username
-                : this.getConversationName(conversation);
-            this.showToast("Message forwarded to " + label);
-          }
-        }
+        if (!this.forwardMessage || this.forwardBusy) return;
+        this.forwardBusy = true;
+        const source = this.currentChat;
+        const batch = this.forwardBatch || [this.forwardMessage];
+        const target = {id:this.getConversationId(conversation), type:conversation.type};
+        const label = this.getConversationName(conversation);
         this.closeForwardModal();
+        let sent = 0;
+        try {
+          for (const message of batch) {
+            if (this.currentChat !== source || !(await this.forwardMessageToChat(message, target))) break;
+            sent++;
+          }
+        } catch {}
+        finally {
+          this.forwardBusy = false;
+          if (sent === batch.length) this.showToast("Forwarded to " + label);
+          else this.showToast("Forwarded " + sent + " of " + batch.length);
+        }
       });
       this.elements.forwardList.appendChild(item);
     });
@@ -18525,7 +18674,9 @@ class LiquidChat {
       return "";
     }
     const date = new Date(dateString);
-    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (!Number.isFinite(date.getTime())) return "";
+    this.messageClock ??= new Intl.DateTimeFormat([], {hour: "2-digit", minute: "2-digit", hourCycle:"h23"});
+    return this.messageClock.format(date);
   }
 
   formatFullDateTime(dateString) {
@@ -19388,7 +19539,10 @@ class LiquidChat {
     if (!conversation) {
       return;
     }
-    conversation.is_unread = 0;
+    if (conversation.is_unread) {
+      conversation.is_unread = 0;
+      if (window.telegramZShell?.active) window.telegramZShell.updateUnreadCount();
+    }
     if (
       conversation.message_id &&
       parseInt(conversation.message_id, 10) <= seenMessageId
@@ -19397,7 +19551,7 @@ class LiquidChat {
     }
     const item = this.findConversationItemByKey(chatKey);
     if (item) {
-      item.classList.remove("unread");
+      item.classList.toggle("unread", !!conversation.manual_unread);
       this.updateConversationPreview(item, conversation);
       this.updateConversationPresenceIndicator(item, conversation);
     }
@@ -19499,7 +19653,7 @@ class LiquidChat {
     if (!this.elements.messageContainer) {
       return;
     }
-    const mode = behavior === "smooth" ? "smooth" : "auto";
+    const mode = behavior === "smooth" && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto";
     if (typeof this.elements.messageContainer.scrollTo === "function") {
       this.elements.messageContainer.scrollTo({
         top: this.elements.messageContainer.scrollHeight,
@@ -19533,7 +19687,9 @@ class LiquidChat {
     if (!this.elements.newMessagesJump) {
       return;
     }
-    if (this.newMessagesCount > 0 && !this.isUserNearBottom()) {
+    if (this.currentChat && !this.isUserNearBottom()) {
+      this.elements.newMessagesJump.setAttribute("aria-label", "Jump to latest message");
+      if (this.elements.newMessagesJumpCount) this.elements.newMessagesJumpCount.hidden = !this.newMessagesCount;
       if (this.elements.newMessagesJumpCount) {
         this.elements.newMessagesJumpCount.textContent = String(
           this.newMessagesCount,

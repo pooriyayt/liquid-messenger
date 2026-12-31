@@ -1,4 +1,7 @@
 RewriteEngine On
+RewriteRule ^(?:\.git|web-a|storage|logs|docker)(?:/|$) - [F,L,NC]
+RewriteRule (?:^|/)\.(?:env|gitignore|npmrc)(?:\.|$) - [F,L,NC]
+RewriteRule \.(?:sql|bak|log|pem|key|dump)$ - [F,L,NC]
 
 # 1) Force HTTPS (ریدایرکت فقط برای http → https)
 RewriteCond %{HTTPS} !=on

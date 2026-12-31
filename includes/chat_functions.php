@@ -47,10 +47,10 @@ class Chat {
         $directQuery = "
             SELECT
                 u.user_id, u.username, u.full_name, u.profile_pic, u.status, u.last_seen,
-                us.last_seen_privacy, us.last_seen_selected,
+                us.last_seen_privacy, us.last_seen_selected, us.profile_photo_privacy, us.bio_privacy,
                 cnt.custom_name as contact_nickname,
                 COALESCE(NULLIF(cnt.custom_name, ''), NULLIF(u.full_name, ''), u.username) as display_name,
-                EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = ? AND c.contact_user_id = u.user_id) as is_contact,
+                EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = u.user_id AND c.contact_user_id = ?) as is_contact,
                 m.message_id, m.message_type, m.encrypted_content, m.key_sender, m.key_recipient,
                 m.file_url, m.created_at as message_date, m.sender_id as last_sender_id,
                 m.read_at,
@@ -124,12 +124,16 @@ class Chat {
                 }
             }
             if ($row['type'] === 'direct') {
+                $isContact = !empty($row['is_contact']);
+                if (lc_is_email_like_username($row['username'] ?? '')) {
+                    $row['username'] = '';
+                }
                 $canView = canViewLastSeen(
                     $userId,
                     $row['user_id'],
                     $row['last_seen_privacy'] ?? 'everyone',
                     $row['last_seen_selected'] ?? '[]',
-                    !empty($row['is_contact'])
+                    $isContact
                 );
                 if (!$canView) {
                     $row['last_seen'] = null;
@@ -137,6 +141,13 @@ class Chat {
                     $row['status'] = 'offline';
                 } else {
                     $row['last_seen_hidden'] = 0;
+                }
+                $canSeePhoto = canViewPrivacySetting($userId, $row['user_id'], $row['profile_photo_privacy'] ?? 'everyone', $isContact);
+                if (!$canSeePhoto) {
+                    $row['profile_pic'] = 'default.png';
+                    $row['profile_pic_hidden'] = 1;
+                } else {
+                    $row['profile_pic_hidden'] = 0;
                 }
             }
             $lastSeenMessageId = isset($row['last_seen_message_id']) ? (int) $row['last_seen_message_id'] : 0;
@@ -146,7 +157,7 @@ class Chat {
                 $row['is_unread'] = (!empty($row['message_id']) && (int) $row['last_sender_id'] !== (int) $userId && empty($row['read_at'])) ? 1 : 0;
             }
             $row['mention_flag'] = !empty($row['mention_user_id']) ? 1 : 0;
-            unset($row['last_seen_privacy'], $row['last_seen_selected'], $row['is_contact'], $row['read_at'], $row['last_seen_message_id'], $row['mention_user_id']);
+            unset($row['last_seen_privacy'], $row['last_seen_selected'], $row['profile_photo_privacy'], $row['bio_privacy'], $row['is_contact'], $row['read_at'], $row['last_seen_message_id'], $row['mention_user_id']);
             $row['is_pinned'] = !empty($row['pinned_at']) ? 1 : 0;
             $clearAt = null;
             if ($row['type'] === 'saved') {
@@ -207,10 +218,13 @@ class Chat {
         // Group conversations
         $groupQuery = "
             SELECT
-                g.group_id, g.group_name, g.group_pic, g.group_username, g.join_policy, g.content_protection,
+                g.group_id, g.group_name, g.group_description, g.group_pic, g.group_username, g.join_policy, g.content_protection,
+                g.created_by AS creator_id, g.created_at,
                 g.slow_mode_seconds, g.slow_mode_admin_exempt, g.disappear_after_seconds,
-                gm.role as group_role,
-                gp.can_send_messages, gp.can_send_media, gp.can_pin_messages, gp.can_add_users, gp.can_remove_users, gp.can_change_info,
+                g.default_send_messages, g.default_send_media, g.default_pin_messages, g.default_add_users, g.default_change_info,
+                gm.role as group_role, (SELECT COUNT(*) FROM group_members members WHERE members.group_id=g.group_id) AS member_count,
+                IF(gm.role IN ('owner','admin'), (SELECT COUNT(*) FROM lc_group_requests lr WHERE lr.group_id=g.group_id), 0) AS requests_pending,
+                gp.can_send_messages, gp.can_send_media, gp.can_pin_messages, gp.can_add_users, gp.can_remove_users, gp.can_change_info, gp.restricted_until,
                 m.message_id, m.message_type, m.encrypted_content, m.file_url,
                 m.created_at as message_date, m.sender_id as last_sender_id,
                 u.username as last_sender_name,
@@ -220,7 +234,7 @@ class Chat {
                 mm.user_id as mention_user_id,
                 p.created_at as pinned_at,
                 md.message_id as deleted_for_user
-            FROM groups g
+            FROM `groups` g
             JOIN group_members gm ON g.group_id = gm.group_id
             LEFT JOIN group_admin_permissions gp ON gp.group_id = g.group_id AND gp.user_id = gm.user_id
             LEFT JOIN (
@@ -283,9 +297,11 @@ class Chat {
         // Channel conversations
         $channelQuery = "
             SELECT
-                c.channel_id, c.channel_name, c.channel_pic, c.channel_username, c.visibility, c.content_protection,
+                c.channel_id, c.channel_name, c.channel_description, c.channel_pic, c.channel_username, c.visibility, c.content_protection,
+                c.created_by AS creator_id, c.created_at, c.join_request, c.sign_messages,
                 c.disappear_after_seconds,
-                cm.role as channel_role,
+                cm.role as channel_role, (SELECT COUNT(*) FROM channel_members members WHERE members.channel_id=c.channel_id) AS member_count,
+                IF(cm.role IN ('owner','admin'), (SELECT COUNT(*) FROM lc_channel_requests lcr WHERE lcr.channel_id=c.channel_id), 0) AS requests_pending,
                 cap.can_post, cap.can_edit, cap.can_delete, cap.can_pin, cap.can_manage,
                 m.message_id, m.message_type, m.encrypted_content, m.file_url,
                 m.created_at as message_date, m.sender_id as last_sender_id,
@@ -768,14 +784,18 @@ class Chat {
         if (empty($groupName)) {
             return ['success' => false, 'message' => 'Group name cannot be empty'];
         }
-        $joinPolicy = in_array($joinPolicy, ['invite', 'public'], true) ? $joinPolicy : 'invite';
+        if ($joinPolicy === 'public') {
+            $joinPolicy = 'open';
+        }
+        $joinPolicy = in_array($joinPolicy, ['invite', 'open', 'approval'], true) ? $joinPolicy : 'invite';
         $groupUsername = trim($groupUsername);
+        if ($groupUsername === '') $groupUsername = null;
         if (!empty($groupUsername) && !preg_match('/^[a-zA-Z0-9_]{4,32}$/', $groupUsername)) {
             return ['success' => false, 'message' => 'Invalid group username'];
         }
 
         $stmt = $conn->prepare(
-            "INSERT INTO groups (group_name, group_description, group_username, join_policy, created_by)
+            "INSERT INTO `groups` (group_name, group_description, group_username, join_policy, created_by)
              VALUES (?, ?, ?, ?, ?)"
         );
         $stmt->bind_param("ssssi", $groupName, $groupDescription, $groupUsername, $joinPolicy, $userId);
@@ -848,6 +868,7 @@ class Chat {
         }
         $visibility = in_array($visibility, ['public', 'private'], true) ? $visibility : 'public';
         $channelUsername = trim($channelUsername);
+        if ($channelUsername === '') $channelUsername = null;
         if (!empty($channelUsername) && !preg_match('/^[a-zA-Z0-9_]{4,32}$/', $channelUsername)) {
             return ['success' => false, 'message' => 'Invalid channel username'];
         }
@@ -921,8 +942,11 @@ class Chat {
     public static function getGroupPermissions($groupId, $userId, $conn) {
         $stmt = $conn->prepare(
             "SELECT gm.role, gp.can_send_messages, gp.can_send_media, gp.can_pin_messages,
-                    gp.can_add_users, gp.can_remove_users, gp.can_change_info
+                    gp.can_add_users, gp.can_remove_users, gp.can_change_info, gp.restricted_until,
+                    g.default_send_messages, g.default_send_media, g.default_pin_messages,
+                    g.default_add_users, g.default_change_info
              FROM group_members gm
+             JOIN `groups` g ON g.group_id = gm.group_id
              LEFT JOIN group_admin_permissions gp ON gp.group_id = gm.group_id AND gp.user_id = gm.user_id
              WHERE gm.group_id = ? AND gm.user_id = ?"
         );
@@ -934,24 +958,30 @@ class Chat {
         }
         $row = $result->fetch_assoc();
         $role = $row['role'] ?? 'member';
-        $defaults = [
-            'role' => $role,
-            'can_send_messages' => 1,
-            'can_send_media' => 1,
-            'can_pin_messages' => 0,
-            'can_add_users' => 0,
-            'can_remove_users' => 0,
-            'can_change_info' => 0
-        ];
+        $defSendMsg = (int) ($row['default_send_messages'] ?? 1);
+        $defSendMedia = (int) ($row['default_send_media'] ?? 1);
+        $defPin = (int) ($row['default_pin_messages'] ?? 0);
+        $defAdd = (int) ($row['default_add_users'] ?? 1);
+        $defInfo = (int) ($row['default_change_info'] ?? 0);
         if ($role === 'member') {
+            $restrictedUntil = (int) ($row['restricted_until'] ?? 0);
+            $restrictionActive = ($restrictedUntil === 0 || $restrictedUntil > time());
+            $memberSendMsg = ($restrictionActive && $row['can_send_messages'] !== null) ? (int) $row['can_send_messages'] : 1;
+            $memberSendMedia = ($restrictionActive && $row['can_send_media'] !== null) ? (int) $row['can_send_media'] : 1;
             return [
                 'role' => $role,
-                'can_send_messages' => (int) ($row['can_send_messages'] ?? 1),
-                'can_send_media' => (int) ($row['can_send_media'] ?? 1),
-                'can_pin_messages' => 0,
-                'can_add_users' => 0,
+                'can_send_messages' => ($defSendMsg && $memberSendMsg) ? 1 : 0,
+                'can_send_media' => ($defSendMedia && $memberSendMedia) ? 1 : 0,
+                'can_pin_messages' => $defPin ? 1 : 0,
+                'can_add_users' => $defAdd ? 1 : 0,
                 'can_remove_users' => 0,
-                'can_change_info' => 0
+                'can_change_info' => $defInfo ? 1 : 0,
+                'restricted_until' => $restrictionActive ? $restrictedUntil : 0,
+                'default_send_messages' => $defSendMsg,
+                'default_send_media' => $defSendMedia,
+                'default_pin_messages' => $defPin,
+                'default_add_users' => $defAdd,
+                'default_change_info' => $defInfo
             ];
         }
         if ($role === 'owner') {
@@ -962,7 +992,13 @@ class Chat {
                 'can_pin_messages' => 1,
                 'can_add_users' => 1,
                 'can_remove_users' => 1,
-                'can_change_info' => 1
+                'can_change_info' => 1,
+                'restricted_until' => 0,
+                'default_send_messages' => $defSendMsg,
+                'default_send_media' => $defSendMedia,
+                'default_pin_messages' => $defPin,
+                'default_add_users' => $defAdd,
+                'default_change_info' => $defInfo
             ];
         }
         return [
@@ -972,7 +1008,13 @@ class Chat {
             'can_pin_messages' => (int) ($row['can_pin_messages'] ?? 1),
             'can_add_users' => (int) ($row['can_add_users'] ?? 1),
             'can_remove_users' => (int) ($row['can_remove_users'] ?? 1),
-            'can_change_info' => (int) ($row['can_change_info'] ?? 1)
+            'can_change_info' => (int) ($row['can_change_info'] ?? 1),
+            'restricted_until' => 0,
+            'default_send_messages' => $defSendMsg,
+            'default_send_media' => $defSendMedia,
+            'default_pin_messages' => $defPin,
+            'default_add_users' => $defAdd,
+            'default_change_info' => $defInfo
         ];
     }
 
