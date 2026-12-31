@@ -9,12 +9,13 @@ function lc_decode_transport_packet(string $encoded): string|false {
     return base64_decode($clean, true);
 }
 
+function lc_encode_transport_packet(string $binary): string {
+    return rtrim(strtr(base64_encode($binary), '+/', '-_'), '=');
+}
+
 function lc_open_transport(): void {
-    // Prevent zlib/gzip output compression from altering encrypted binary responses.
-    @ini_set('zlib.output_compression', '0');
-    if (function_exists('apache_setenv')) {
-        @apache_setenv('no-gzip', '1');
-    }
+    // Keep encrypted transport clean even behind LiteSpeed/Apache/Cloudflare compression.
+    @ini_set('display_errors', '0');
 
     try {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !isset($_SESSION['lc_box_pair'])
@@ -78,15 +79,18 @@ function lc_open_transport(): void {
         exit;
     }
 
-    header('Content-Type: application/octet-stream');
+    header('Content-Type: application/json; charset=utf-8');
     header('X-Content-Type-Options: nosniff');
-    header('Cache-Control: private, no-store, no-transform');
+    header('Cache-Control: private, no-store');
 
+    // Wrap encrypted bytes as base64url JSON so proxies/compression (gzip/brotli) never corrupt responses.
     // Do not allow downstream handlers to flush plaintext or disable the wrapper.
     ob_start(static function ($output) use ($pair) {
         try {
             $nonce = "\x01" . random_bytes(23);
-            return $nonce . sodium_crypto_box($output, $nonce, $pair);
+            $packet = $nonce . sodium_crypto_box($output, $nonce, $pair);
+            $json = json_encode(['lc_packet' => lc_encode_transport_packet($packet)], JSON_UNESCAPED_SLASHES);
+            return $json === false ? '' : $json;
         } catch (Throwable $error) {
             return '';
         }

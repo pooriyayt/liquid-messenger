@@ -15,13 +15,9 @@
     <Files "asr_model.php">
         SetEnv no-gzip 1
         SetEnv dont-vary 1
-        Header unset Content-Encoding
         Header set Cache-Control "private, no-transform, max-age=604800"
     </Files>
     <Files "bridge.php">
-        SetEnv no-gzip 1
-        SetEnv dont-vary 1
-        Header unset Content-Encoding
-        Header set Cache-Control "private, no-store, no-transform"
+        Header set Cache-Control "private, no-store"
     </Files>
 </IfModule>
