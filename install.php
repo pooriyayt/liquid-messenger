@@ -8,7 +8,7 @@ error_reporting(E_ALL);
 ini_set('display_errors', '0');
 
 // Suppress mysqli fatal exceptions for clean, graceful handling
-mysqli_report(MYSQLI_REPORT_OFF);
+if (extension_loaded("mysqli")) mysqli_report(MYSQLI_REPORT_OFF);
 
 function cleanAndParseSqlStatements($sqlContent) {
     // Remove multi-line comments /* ... */
@@ -43,7 +43,7 @@ function cleanAndParseSqlStatements($sqlContent) {
     return $statements;
 }
 
-$isLocked = file_exists(__DIR__ . '/installed.lock') || file_exists(__DIR__ . '/storage/installed.lock');
+$isLocked = file_exists(__DIR__ . '/includes/config.php') || file_exists(__DIR__ . '/installed.lock') || file_exists(__DIR__ . '/storage/installed.lock');
 
 // If locked and user didn't explicitly request ?info, redirect to login
 if ($isLocked && !isset($_GET['info'])) {
@@ -53,13 +53,17 @@ if ($isLocked && !isset($_GET['info'])) {
 
 // Auto-detect current URL
 $detectedScheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443) ? 'https' : 'http';
+if ($detectedScheme !== 'https') {
+    http_response_code(403);
+    exit('HTTPS is required for installation.');
+}
 $detectedHost = $_SERVER['HTTP_HOST'] ?? 'localhost';
 $detectedPath = rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
 $detectedSiteUrl = $detectedScheme . '://' . $detectedHost . ($detectedPath ? $detectedPath : '');
 
 // System requirements check
 $phpVersion = PHP_VERSION;
-$phpOk = version_compare($phpVersion, '7.4.0', '>=');
+$phpOk = version_compare($phpVersion, '8.2.0', '>=');
 $extMysqli = extension_loaded('mysqli');
 $extPdo = extension_loaded('pdo_mysql');
 $extMbstring = extension_loaded('mbstring');
@@ -80,7 +84,7 @@ $allReqsPassed = $phpOk && $extMysqli && $extMbstring && $extOpenssl && $extCurl
 
 $errorMsg = '';
 $successMsg = '';
-$step = isset($_GET['step']) ? (int)$_GET['step'] : 1;
+$step = 1;
 
 if ($isLocked) {
     $step = 99; // Locked screen
@@ -99,13 +103,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isLocked) {
     $adminEmail = trim($_POST['admin_email'] ?? 'admin@example.com');
     $adminPass = $_POST['admin_pass'] ?? '';
 
-    if (empty($dbHost) || empty($dbName) || empty($dbUser)) {
+    if (!$allReqsPassed) {
+        $errorMsg = 'Check PHP extensions and directory permissions.';
+    } elseif (!filter_var($siteUrl, FILTER_VALIDATE_URL) || parse_url($siteUrl, PHP_URL_SCHEME) !== 'https') {
+        $errorMsg = 'Enter a valid HTTPS site URL.';
+    } elseif (empty($dbHost) || empty($dbName) || empty($dbUser)) {
         $errorMsg = 'لطفاً تمامی مشخصات دیتابیس را وارد نمایید. / Please fill in all database fields.';
     } elseif (strlen($adminPass) < 6) {
         $errorMsg = 'رمز عبور مدیر باید حداقل ۶ نویسه باشد. / Admin password must be at least 6 characters.';
     } else {
         try {
-            // Test connection to MySQL server
+            $guard = @fopen(__DIR__ . '/storage/setup.lock', 'c');
+            if (!$guard || !flock($guard, LOCK_EX | LOCK_NB) || file_exists(__DIR__ . '/includes/config.php')) {
+                throw new RuntimeException('Installation already running or completed.');
+            }
             $mysqli = @new mysqli($dbHost, $dbUser, $dbPass);
 
             if (!$mysqli || $mysqli->connect_error) {
@@ -113,7 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isLocked) {
             } else {
                 // Try creating DB if privileges allow, but ignore if denied (cPanel users create DB in advance)
                 try {
-                    @$mysqli->query("CREATE DATABASE IF NOT EXISTS `" . $mysqli->real_escape_string($dbName) . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+                    @$mysqli->query("CREATE DATABASE IF NOT EXISTS `" . str_replace(chr(96), chr(96).chr(96), $dbName) . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
                 } catch (Throwable $e) {}
 
                 // Select the target database
@@ -122,6 +133,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isLocked) {
                 } else {
                     $mysqli->set_charset("utf8mb4");
 
+                    $tables = $mysqli->query('SHOW TABLES');
+                    if (!$tables || $tables->num_rows !== 0) {
+                        throw new RuntimeException('Use an empty database. For upgrades, keep your configuration and use the migration.');
+                    }
                     // Locate schema SQL file
                     $sqlPath = __DIR__ . '/database_complete.sql';
                     if (!file_exists($sqlPath)) {
@@ -150,17 +165,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isLocked) {
 
                         // Verification: Ensure the core 'users' table was actually created
                         $checkUsers = $mysqli->query("SHOW TABLES LIKE 'users'");
-                        if (!$checkUsers || $checkUsers->num_rows === 0) {
+                        if ($executionErrors || !$checkUsers || $checkUsers->num_rows === 0) {
                             $errorMsg = 'جداول پایگاه داده در دیتابیس ساخته نشدند! جزئیات خطا: ' . (implode('<br>', array_slice($executionErrors, 0, 4)) ?: $mysqli->error);
                         } else {
-                            // Insert or Update the admin user account
+                            // Insert the admin user account
                             $passHash = password_hash($adminPass, PASSWORD_DEFAULT);
-                            $stmt = @$mysqli->prepare("INSERT INTO users (email, username, password, full_name, profile_pic, status, created_at) VALUES (?, ?, ?, ?, 'default.png', 'online', NOW()) ON DUPLICATE KEY UPDATE password = VALUES(password), full_name = VALUES(full_name)");
-                            if ($stmt) {
-                                $stmt->bind_param("ssss", $adminEmail, $adminUser, $passHash, $adminName);
-                                @$stmt->execute();
-                                $stmt->close();
-                            }
+                            $stmt = @$mysqli->prepare("INSERT INTO users (email, username, password, full_name, profile_pic, status, created_at) VALUES (?, ?, ?, ?, 'default.png', 'online', NOW())");
+                            if (!$stmt) throw new RuntimeException("Cannot prepare initial account.");
+                            $stmt->bind_param("ssss", $adminEmail, $adminUser, $passHash, $adminName);
+                            if (!$stmt->execute()) throw new RuntimeException("Cannot create initial account.");
+                            $stmt->close();
 
                             // Generate server-side AES-256-GCM encryption key (32 bytes base64)
                             $appEncKey = base64_encode(random_bytes(32));
@@ -215,10 +229,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isLocked) {
                                 "define('CSP_REPORT_ONLY', true);\n" .
                                 "require_once __DIR__ . '/security_headers.php';\n\n" .
                                 "// Database credentials\n" .
-                                "define('DB_HOST', '" . addslashes($dbHost) . "');\n" .
-                                "define('DB_USERNAME', '" . addslashes($dbUser) . "');\n" .
-                                "define('DB_PASSWORD', '" . addslashes($dbPass) . "');\n" .
-                                "define('DB_NAME', '" . addslashes($dbName) . "');\n\n" .
+                                "define('DB_HOST', " . var_export($dbHost, true) . ");\n" .
+                                "define('DB_USERNAME', " . var_export($dbUser, true) . ");\n" .
+                                "define('DB_PASSWORD', " . var_export($dbPass, true) . ");\n" .
+                                "define('DB_NAME', " . var_export($dbName, true) . ");\n\n" .
                                 "// Establish Connection with exception suppression to prevent HTTP 500\n" .
                                 "mysqli_report(MYSQLI_REPORT_OFF);\n" .
                                 "try {\n" .
@@ -235,7 +249,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isLocked) {
                                 "}\n" .
                                 "\$conn->set_charset('utf8mb4');\n\n" .
                                 "// Application URL & Upload Paths\n" .
-                                "define('SITE_URL', '" . addslashes($siteUrl) . "');\n" .
+                                "define('SITE_URL', " . var_export($siteUrl, true) . ");\n" .
                                 "define('APP_DEBUG', false);\n" .
                                 "define('MAX_UPLOAD_BYTES', 100 * 1024 * 1024);\n" .
                                 "define('UPLOAD_DIR', dirname(__DIR__) . '/uploads/');\n" .
@@ -266,15 +280,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isLocked) {
                                 "    session_start();\n" .
                                 "}\n";
 
-                            @file_put_contents(__DIR__ . '/includes/config.php', $configTemplate);
-
-                            // Lock the installation securely in multiple locations
-                            @file_put_contents(__DIR__ . '/installed.lock', "Installed on " . date('Y-m-d H:i:s'));
-                            @file_put_contents(__DIR__ . '/storage/installed.lock', "Installed on " . date('Y-m-d H:i:s'));
-
-                            @chmod(__DIR__ . '/installed.lock', 0644);
-                            @chmod(__DIR__ . '/storage/installed.lock', 0644);
-                            @chmod(__DIR__ . '/includes/config.php', 0644);
+                            $config = __DIR__ . '/includes/config.php';
+                            $tmp = $config . '.pending.php';
+                            $lock = __DIR__ . '/storage/installed.lock';
+                            $mask = umask(0077);
+                            try {
+                                if (@file_put_contents($tmp, $configTemplate, LOCK_EX) !== strlen($configTemplate)
+                                    || !@chmod($tmp, 0600)) {
+                                    throw new RuntimeException('Cannot write private configuration.');
+                                }
+                                if (!@file_put_contents($lock, date('c'))) {
+                                    throw new RuntimeException('Cannot save installation lock.');
+                                }
+                                if (!@rename($tmp, $config)) {
+                                    @unlink($lock);
+                                    throw new RuntimeException('Cannot publish configuration.');
+                                }
+                                @file_put_contents(__DIR__ . '/installed.lock', date('c'));
+                            } finally {
+                                umask($mask);
+                                if (is_file($tmp)) @unlink($tmp);
+                            }
 
                             $step = 3; // Success!
                         }
@@ -500,14 +526,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isLocked) {
 
   <?php else: ?>
     <?php if ($errorMsg): ?>
-      <div class="alert alert-danger"><?php echo $errorMsg; ?></div>
+      <div class="alert alert-danger"><?php echo htmlspecialchars($errorMsg, ENT_QUOTES, "UTF-8"); ?></div>
     <?php endif; ?>
 
     <!-- System Requirements Table -->
     <div class="section-title">۱. بررسی پیش‌نیازهای سرور / System Checks</div>
     <div class="check-list">
       <div class="check-item">
-        <span>نسخه PHP (حداقل 7.4): <strong><?php echo $phpVersion; ?></strong></span>
+        <span>نسخه PHP (حداقل 8.2): <strong><?php echo $phpVersion; ?></strong></span>
         <span class="badge <?php echo $phpOk ? 'badge-ok' : 'badge-fail'; ?>"><?php echo $phpOk ? 'تایید / Pass' : 'ناسازگار / Fail'; ?></span>
       </div>
       <div class="check-item">

@@ -67,7 +67,7 @@ function startNetwork() {
       }
       if (data.cursor) lastEventId = data.cursor;
       if (data.broken || errorStreak) emitUpdate?.({ '@type': 'updateConnectionState',
-        connectionState: data.broken ? 'connectionStateBroken' : 'connectionStateReady' });
+        connectionState: data.broken ? 'connectionStateConnecting' : 'connectionStateReady' });
       errorStreak = data.broken ? 1 : 0;
       data.events?.forEach((event: any) => handleEvent(event, session.user_id));
     };
@@ -96,7 +96,7 @@ function startLegacyPoll() {
     scheduleNext(100);
   };
   offlineListener = () => {
-    emitUpdate?.({ '@type': 'updateConnectionState', connectionState: 'connectionStateBroken' });
+    emitUpdate?.({ '@type': 'updateConnectionState', connectionState: 'connectionStateConnecting' });
   };
   visibilityListener = () => {
     if (!document.hidden && navigator.onLine) {
@@ -109,7 +109,7 @@ function startLegacyPoll() {
   document.addEventListener('visibilitychange', visibilityListener);
 
   if (!navigator.onLine) {
-    emitUpdate?.({ '@type': 'updateConnectionState', connectionState: 'connectionStateBroken' });
+    emitUpdate?.({ '@type': 'updateConnectionState', connectionState: 'connectionStateConnecting' });
   } else {
     emitUpdate?.({ '@type': 'updateConnectionState', connectionState: 'connectionStateReady' });
   }
@@ -319,7 +319,7 @@ function safeJson(raw: string): any {
 async function pollTick() {
   if (!isRunning || isFetching) return;
   if (!navigator.onLine) {
-    emitUpdate?.({ '@type': 'updateConnectionState', connectionState: 'connectionStateBroken' });
+    emitUpdate?.({ '@type': 'updateConnectionState', connectionState: 'connectionStateConnecting' });
     scheduleNext(IDLE_POLL_MS);
     return;
   }
@@ -368,7 +368,7 @@ async function pollTick() {
     }
     errorStreak += 1;
     if (errorStreak >= 2) {
-      emitUpdate?.({ '@type': 'updateConnectionState', connectionState: 'connectionStateBroken' });
+      emitUpdate?.({ '@type': 'updateConnectionState', connectionState: 'connectionStateConnecting' });
     }
     const backoff = Math.min(MAX_BACKOFF_MS, ACTIVE_POLL_MS * (2 ** Math.min(errorStreak, 3)));
     scheduleNext(backoff);

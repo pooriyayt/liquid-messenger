@@ -520,9 +520,14 @@ function safeParseObject(raw: string): Record<string, any> {
   }
 }
 
+let retrySession: number | undefined;
+let retryDelay = 1500;
+
 export async function initializeLiquidClient(): Promise<void> {
+  window.clearTimeout(retrySession);
   try {
     const session = await bootstrapLiquidSession();
+    retryDelay = 1500;
     const { user } = mapUser({
       user_id: session.user_id,
       username: session.username,
@@ -552,9 +557,12 @@ export async function initializeLiquidClient(): Promise<void> {
       window.location.replace('../login.php');
       return;
     }
+    // Temporary failures should retry without ending the PHP session.
+    retrySession = window.setTimeout(() => void initializeLiquidClient(), retryDelay);
+    retryDelay = Math.min(30000, retryDelay * 2);
     emitter?.({
       '@type': 'updateConnectionState',
-      connectionState: 'connectionStateBroken',
+      connectionState: 'connectionStateConnecting',
     });
   }
 }
@@ -567,6 +575,7 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
   switch (name) {
     // ───────── Lifecycle / Session ─────────
     case 'destroy': {
+      window.clearTimeout(retrySession);
       stopLiquidSync();
       await fetch('../logout.php', { credentials: 'same-origin' }).catch(() => undefined);
       window.location.replace('../login.php');

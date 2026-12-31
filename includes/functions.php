@@ -612,6 +612,7 @@ function insertMessage($data, $conn) {
         $channelId = isset($data['channel_id']) ? $data['channel_id'] : null;
         $replyToId = isset($data['reply_to_id']) ? $data['reply_to_id'] : null;
         $rawText = $data['message_text'] ?? ($data['text'] ?? ($data['encrypted_content'] ?? ''));
+        $clearColumn = null;
         $encryptedContent = Encryption::encryptMessage($rawText);
         $keySender = $data['key_sender'] ?? null;
         $keyRecipient = $data['key_recipient'] ?? null;
@@ -622,7 +623,7 @@ function insertMessage($data, $conn) {
             $groupId, 
             $channelId,
             $data['message_type'], 
-            $data['message_text'], 
+            $clearColumn,
             $data['file_url'],
             $replyToId,
             $encryptedContent,

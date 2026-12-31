@@ -30,6 +30,10 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
+if [[ -e includes/config.php || -e installed.lock || -e storage/installed.lock ]]; then
+    echo "Existing installation detected. Preserve the original configuration and encryption key." >&2
+    exit 1
+fi
 
 # 1. Detect Operating System
 echo -e "${BLUE}[1/7] Detecting Linux distribution...${NC}"
@@ -61,7 +65,7 @@ DB_PASS_GENERATED=$(openssl rand -base64 18 | tr -dc 'a-zA-Z0-9' | head -c 16)
 read -rp "Enter Database Password [default: $DB_PASS_GENERATED]: " DB_PASS
 DB_PASS=${DB_PASS:-$DB_PASS_GENERATED}
 
-SITE_URL="http://${DOMAIN_NAME}"
+SITE_URL="https://${DOMAIN_NAME}"
 
 # 3. Install Packages
 echo -e "\n${BLUE}[3/7] Installing dependencies (Nginx, PHP, MariaDB, OpenSSL)...${NC}"
@@ -210,6 +214,7 @@ chown -R "$WEB_USER":"$WEB_USER" "$SCRIPT_DIR"
 find "$SCRIPT_DIR" -type d -exec chmod 755 {} \;
 find "$SCRIPT_DIR" -type f -exec chmod 644 {} \;
 chmod -R 775 "$SCRIPT_DIR/uploads" "$SCRIPT_DIR/storage" "$SCRIPT_DIR/logs"
+chmod 600 "$SCRIPT_DIR/includes/config.php"
 chmod +x "$SCRIPT_DIR/install.sh"
 
 # 7. Configure Nginx Server Block
@@ -278,6 +283,7 @@ server {
     # PHP-FPM Handler
     location ~ \.php$ {
         include fastcgi_params;
+        fastcgi_param HTTPS \$https if_not_empty;
         fastcgi_pass unix:${PHP_FPM_SOCK};
         fastcgi_index index.php;
         fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
@@ -310,7 +316,7 @@ echo -e "Web URL:       ${CYAN}${SITE_URL}${NC}"
 echo -e "Database:      ${YELLOW}${DB_NAME}${NC} (User: ${YELLOW}${DB_USER}${NC})"
 echo -e "Install Path:  ${SCRIPT_DIR}"
 echo -e "\n${BOLD}Next Recommended Steps:${NC}"
-echo -e "1. Open ${CYAN}${SITE_URL}/register.php${NC} in your browser to create your admin account."
-echo -e "2. Enable HTTPS via Let's Encrypt Certbot: ${YELLOW}certbot --nginx -d ${DOMAIN_NAME}${NC}"
+echo -e "1. Enable HTTPS via Let's Encrypt Certbot: ${YELLOW}certbot --nginx -d ${DOMAIN_NAME}${NC}"
+echo -e "2. Open ${CYAN}${SITE_URL}/register.php${NC} in your browser to create your admin account."
 echo -e "3. Install the app on your phone or desktop: Open the URL in Chrome/Safari and click 'Install App'."
 echo -e "${GREEN}==================================================================${NC}\n"

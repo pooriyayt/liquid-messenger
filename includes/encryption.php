@@ -69,13 +69,13 @@ class Encryption {
         }
         $key = self::getServerKey();
         if (!$key || !function_exists('openssl_encrypt')) {
-            return $plaintext;
+            throw new RuntimeException('Message encryption failed.');
         }
         $iv = random_bytes(12);
         $tag = '';
         $ciphertext = openssl_encrypt((string) $plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
         if ($ciphertext === false) {
-            return $plaintext;
+            throw new RuntimeException('Message encryption failed.');
         }
         return 'v2:' . base64_encode($iv . $tag . $ciphertext);
     }
@@ -198,24 +198,26 @@ class Encryption {
         }
 
         // Write header: 5 bytes magic + 16 bytes IV + 8 bytes original size = 29 bytes
-        fwrite($out, "LENC\x01" . $iv . pack('J', $size));
+        $header = "LENC\x01" . $iv . pack('J', $size);
+        $ok = fwrite($out, $header) === strlen($header);
+        $processed = 0;
 
         $chunkSize = 65536; // 64KB per chunk
         $blockCount = 0;
-        while (!feof($in)) {
+        while ($ok && !feof($in)) {
             $buffer = fread($in, $chunkSize);
             if ($buffer === false || $buffer === '') {
                 break;
             }
             $chunkIv = self::incrementIv($iv, $blockCount);
             $encrypted = openssl_encrypt($buffer, 'aes-256-ctr', $key, OPENSSL_RAW_DATA, $chunkIv);
-            fwrite($out, $encrypted);
+            $ok = $encrypted !== false && fwrite($out, $encrypted) === strlen($buffer);
+            $processed += strlen($buffer);
             $blockCount += (int) ceil(strlen($buffer) / 16);
         }
 
         fclose($in);
-        fclose($out);
-        return true;
+        return fclose($out) && $ok && $processed === $size;
     }
 
     /**

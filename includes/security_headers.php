@@ -1,4 +1,10 @@
 <?php
+// TLS terminators must set the trusted server HTTPS flag.
+if (PHP_SAPI !== 'cli' && (empty($_SERVER['HTTPS']) || $_SERVER['HTTPS'] === 'off')
+    && (int) ($_SERVER['SERVER_PORT'] ?? 0) !== 443) {
+    http_response_code(403);
+    exit('HTTPS required.');
+}
 if (!isset($GLOBALS['cspNonce'])) {
     ini_set('expose_php', '0');
     if (function_exists('header_remove')) {

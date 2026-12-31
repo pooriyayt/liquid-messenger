@@ -889,10 +889,9 @@ try {
     if ($encryptedSuccess && is_file($filePath) && filesize($filePath) > 0) {
         @unlink($tempStagingPath);
     } else {
-        if (!@rename($tempStagingPath, $filePath)) {
-            @unlink($tempStagingPath);
-            lc_upload_json(['success' => false, 'message' => 'Failed to finalize uploaded file on disk.', 'code' => 'FINALIZE_FAILED'], 500);
-        }
+        @unlink($tempStagingPath);
+        @unlink($filePath);
+        lc_upload_json(['success' => false, 'message' => 'Upload encryption failed.', 'code' => 'ENCRYPTION_FAILED'], 500);
     }
 
     $fileToken = Encryption::getFileToken($fileName);
