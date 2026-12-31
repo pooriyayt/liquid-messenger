@@ -15,6 +15,7 @@ import switchTheme, { hasActiveThemeTransition } from '../../../util/switchTheme
 import { buildThemePalette, isThemePaletteTransitionSafe, updatePeerColors } from '../../../util/theme';
 import { removeWallpaperBlobIfUnused, updateSelectedWallpaperBlobs } from '../../../util/wallpaper/storage';
 import { callApi, setShouldEnableDebugLog } from '../../../api/gramjs';
+import { persistSharedState } from '../../cache';
 import { addTabStateResetterAction } from '../../helpers/meta';
 import {
   addActionHandler, getActions, getGlobal, setGlobal,
@@ -168,7 +169,9 @@ addActionHandler('setSettingOption', (global, actions, payload): ActionReturnTyp
 });
 
 addActionHandler('setSharedSettingOption', (global, actions, payload): ActionReturnType => {
-  return updateSharedSettings(global, payload);
+  const next = updateSharedSettings(global, payload);
+  void persistSharedState(next.sharedState);
+  return next;
 });
 
 addActionHandler('setKeyboardShortcut', (global, actions, payload): ActionReturnType => {
@@ -177,17 +180,21 @@ addActionHandler('setKeyboardShortcut', (global, actions, payload): ActionReturn
   const defaults = getDefaultKeyboardShortcutCombos(id, messageSendKeyCombo);
   const isDefault = combo === false ? !defaults.length : defaults.length === 1 && defaults[0].combo === combo;
 
-  return updateSharedSettings(global, {
+  const next = updateSharedSettings(global, {
     keyboardShortcuts: isDefault ? omit(keyboardShortcuts, [id]) : { ...keyboardShortcuts, [id]: combo },
   });
+  void persistSharedState(next.sharedState);
+  return next;
 });
 
 addActionHandler('resetKeyboardShortcuts', (global, actions, payload): ActionReturnType => {
   const id = payload?.id;
 
-  return updateSharedSettings(global, {
+  const next = updateSharedSettings(global, {
     keyboardShortcuts: id ? omit(selectSharedSettings(global).keyboardShortcuts, [id]) : {},
   });
+  void persistSharedState(next.sharedState);
+  return next;
 });
 
 addActionHandler('updatePerformanceSettings', (global, actions, payload): ActionReturnType => {
@@ -199,13 +206,16 @@ addActionHandler('updatePerformanceSettings', (global, actions, payload): Action
     },
     wasAnimationLevelSetManually: true,
   });
+  void persistSharedState(global.sharedState);
 
   return global;
 });
 
 addActionHandler('setThemeSettings', (global, actions, payload): ActionReturnType => {
   const { theme, ...settings } = payload;
-  return updateThemeSettings(global, theme, settings);
+  const next = updateThemeSettings(global, theme, settings);
+  void persistSharedState(next.sharedState);
+  return next;
 });
 
 addActionHandler('syncGlobalWallpaperCache', (global, actions, { background }): ActionReturnType => {

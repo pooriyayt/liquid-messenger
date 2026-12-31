@@ -118,6 +118,15 @@ export function cacheSharedState(state: SharedState) {
   return MAIN_IDB_STORE.set(SHARED_STATE_CACHE_KEY, state);
 }
 
+// Persist shared UI preferences (UI Features, Night Mode, Holiday Effects, etc.)
+// even when full session caching is inactive (e.g., Liquid Chat PHP-session auth).
+export function persistSharedState(state: SharedState) {
+  if (GLOBAL_STATE_CACHE_DISABLED || isRemovingCache) {
+    return Promise.resolve();
+  }
+  return cacheSharedState(reduceSharedState(state)).catch(() => undefined);
+}
+
 export function loadCachedGlobal() {
   return loadCachedGlobalForSlot(ACCOUNT_SLOT);
 }
