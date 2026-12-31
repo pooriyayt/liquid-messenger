@@ -17,6 +17,12 @@
 
 Liquid Chat runs on your own PHP server. Its Web A interface is based on Telegram Web A and connects to Liquid Chat accounts, conversations and events. Telegram accounts and history stay separate. The screenshots use demo data.
 
+### Which client should I use?
+
+**We recommend Web A for messaging.** Both clients require HTTPS. [Classic](js/chat.js) relies on TLS to protect messages in transit. [Web A](web-a/src/api/liquid/transport.ts) also encrypts message text in the browser before sending it and decrypts replies from the [PHP bridge](weba/transport.php). This gives message text an extra layer of protection in both directions.
+
+The server can read messages in both clients. Neither offers end-to-end encryption. Separate file transfers still rely on HTTPS.
+
 | In Web A | What you can do |
 | --- | --- |
 | Conversations | Exchange messages, files, photos and voice notes. Browse Saved Messages by source and preview links. |
@@ -58,6 +64,12 @@ The [sequence diagram](#architecture) follows a Web A message through the PHP br
 ## وب A در نسخهٔ ۱
 
 لیکویید چت روی هاست خودتان اجرا می‌شود. رابط Web A بر پایهٔ کد تلگرام وب ساخته شده و برای ورود، ارسال پیام و دریافت رویدادها به سرور PHP همین پروژه وصل می‌شود. حساب‌ها و پیام‌های تلگرام را همگام نمی‌کند. تصاویر این صفحه از محیط آزمایشی با داده‌های ساختگی گرفته شده‌اند.
+
+### از کدام نسخه استفاده کنم؟
+
+**برای پیام‌رسانی، Web A را پیشنهاد می‌کنیم.** هر دو نسخه به HTTPS نیاز دارند. در [نسخهٔ کلاسیک](js/chat.js)، TLS از پیام‌ها در مسیر انتقال محافظت می‌کند. [Web A](web-a/src/api/liquid/transport.ts) علاوه بر آن، متن پیام را پیش از ارسال در مرورگر رمز می‌کند و پاسخ رمز‌شدهٔ [سرور](weba/transport.php) را در مرورگر باز می‌کند. بنابراین متن پیام در هر دو جهت یک لایهٔ حفاظتی بیشتر دارد.
+
+در هر دو نسخه سرور می‌تواند پیام‌ها را بخواند و هیچ‌کدام رمزنگاری سرتاسری ندارند. انتقال جداگانهٔ فایل‌ها همچنان به HTTPS متکی است.
 
 | بخش | چه کاری می‌توانید انجام دهید؟ |
 | --- | --- |
