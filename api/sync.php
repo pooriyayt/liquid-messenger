@@ -37,15 +37,30 @@ switch ($action) {
             session_write_close();
         }
 
-        // Throttle housekeeping writes to at most once every 20 seconds globally.
-        $lcStampFile = sys_get_temp_dir() . '/lc_sync_housekeeping.stamp';
-        $lcNow = time();
-        $lcLastRun = @is_file($lcStampFile) ? (int) @file_get_contents($lcStampFile) : 0;
-        if (($lcNow - $lcLastRun) >= 20) {
-            @file_put_contents($lcStampFile, (string) $lcNow, LOCK_EX);
-            cleanupExpiredMessages($conn, 200);
-            lc_dispatch_scheduled_messages($conn, 25);
-            $conn->query("DELETE FROM chat_activity WHERE expires_at < NOW()");
+        lc_dispatch_scheduled_messages($conn, 25);
+
+        // Serialize cleanup per installation. Read and update the stamp under one lock.
+        $stamp = @fopen(__DIR__ . '/../storage/sync-cleanup.stamp', 'c+');
+        if (!$stamp || flock($stamp, LOCK_EX | LOCK_NB)) {
+            try {
+                $now = time();
+                $last = $stamp ? (int)stream_get_contents($stamp) : 0;
+                if ($last > $now || $now - $last >= 20) {
+                    cleanupExpiredMessages($conn, 200);
+                    $conn->query("DELETE FROM chat_activity WHERE expires_at < NOW()");
+                    if ($stamp) {
+                        rewind($stamp);
+                        ftruncate($stamp, 0);
+                        fwrite($stamp, (string)$now);
+                    }
+                }
+            } finally {
+                if ($stamp) {
+                    fclose($stamp);
+                }
+            }
+        } else {
+            fclose($stamp);
         }
 
         $presenceParam = isset($_GET['presence']) ? strtolower(trim((string) $_GET['presence'])) : '';

@@ -686,7 +686,9 @@ button, a, [role="button"] {
 /* Concentric menu padding & hover geometry: outer 24px - padding 6px = inner 18px */
 .Menu:not(.SymbolMenu) .bubble {
   padding: 0.375rem !important;
-  overflow: hidden !important;
+  max-height: calc(100dvh - 2rem);
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .Menu:not(.SymbolMenu) .bubble .MenuItem {

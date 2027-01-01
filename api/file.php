@@ -62,137 +62,114 @@ if ($fullPath === false || strpos($fullPath, $baseDir . DIRECTORY_SEPARATOR) !==
 }
 
 // Check authorization:
-// Avatars and default icons can be accessed publicly; chat attachments require authenticated session or valid signed token
-$isPublicAvatar = in_array(basename($fullPath), ['default.png','default_group.png','default_channel.png'],true);
+// Only the bundled default icons are public.
+$fileName = basename($fullPath);
+$isPublicAvatar = in_array($fileName, ['default.png','default_group.png','default_channel.png'],true);
 if (!$isPublicAvatar) {
-    $token = isset($_GET['token']) ? (string) $_GET['token'] : '';
-    $hasValidToken = Encryption::verifyFileToken(basename($fullPath), $token);
-
-    // Must be either logged in or provide a valid signed HMAC token
-    if (!Auth::isLoggedIn() && !$hasValidToken) {
+    // A signed upload URL is not proof of current chat membership.
+    if (!Auth::isLoggedIn()) {
         http_response_code(401);
-        echo 'Unauthorized: Please log in to view chat media';
+        exit;
+    }
+    $userId = (int)(Auth::getCurrentUser()['user_id'] ?? 0);
+    if (!$userId || !($conn instanceof mysqli)) {
+        http_response_code(403);
         exit;
     }
 
-    if (Auth::isLoggedIn()) {
-        $currentUser = Auth::getCurrentUser();
-        $userId = (int) $currentUser['user_id'];
-        $fileName = basename($fullPath);
-
-        // Verify if this is an avatar/profile image (accessible to any authenticated user)
-        $isUserAvatar = false;
-        if ($conn && $conn instanceof mysqli) {
-            $avatarStmt = $conn->prepare("SELECT 1 FROM users WHERE profile_pic LIKE ? LIMIT 1");
-            if ($avatarStmt) {
-                $avLike = '%' . addcslashes($fileName, '%_\\') . '%';
-                $avatarStmt->bind_param("s", $avLike);
-                $avatarStmt->execute();
-                if ($avatarStmt->get_result()->num_rows > 0) {
-                    $isUserAvatar = true;
-                }
-                $avatarStmt->close();
-            }
+    // Verify if this is an avatar/profile image (accessible to any authenticated user)
+    $isUserAvatar = false;
+    $avatarStmt = $conn->prepare("SELECT 1 FROM users WHERE profile_pic LIKE ? LIMIT 1");
+    if ($avatarStmt) {
+        $avLike = '%' . addcslashes($fileName, '%_\\') . '%';
+        $avatarStmt->bind_param("s", $avLike);
+        $avatarStmt->execute();
+        if ($avatarStmt->get_result()->num_rows > 0) {
+            $isUserAvatar = true;
         }
+        $avatarStmt->close();
+    }
 
-        // Verify if this is a profile music track saved to any user's profile (accessible to any authenticated user)
-        $isProfileMusic = false;
-        $audioExts = ['mp3', 'ogg', 'm4a', 'aac', 'opus', 'flac', 'wav', 'webm'];
-        $fileExtLower = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
-        if (!$isUserAvatar && in_array($fileExtLower, $audioExts, true) && $conn && $conn instanceof mysqli) {
-            $pmStmt = @$conn->prepare("SELECT 1 FROM lc_saved_music WHERE file_url LIKE ? LIMIT 1");
-            if ($pmStmt) {
-                $pmLike = '%' . addcslashes($fileName, '%_\\') . '%';
-                $pmStmt->bind_param("s", $pmLike);
-                if (@$pmStmt->execute()) {
-                    $pmRes = $pmStmt->get_result();
-                    if ($pmRes && $pmRes->num_rows > 0) {
-                        $isProfileMusic = true;
+    // Verify if this is a profile music track saved to any user's profile (accessible to any authenticated user)
+    $isProfileMusic = false;
+    $audioExts = ['mp3', 'ogg', 'm4a', 'aac', 'opus', 'flac', 'wav', 'webm'];
+    $fileExtLower = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+    if (!$isUserAvatar && in_array($fileExtLower, $audioExts, true)) {
+        $pmStmt = @$conn->prepare("SELECT 1 FROM lc_saved_music WHERE file_url LIKE ? LIMIT 1");
+        if ($pmStmt) {
+            $pmLike = '%' . addcslashes($fileName, '%_\\') . '%';
+            $pmStmt->bind_param("s", $pmLike);
+            if (@$pmStmt->execute()) {
+                $pmRes = $pmStmt->get_result();
+                if ($pmRes && $pmRes->num_rows > 0) {
+                    $isProfileMusic = true;
+                }
+            }
+            $pmStmt->close();
+        }
+    }
+
+    // If not a user avatar or profile music track, enforce strict fail-closed message permission checks
+    if (!$isUserAvatar && !$isProfileMusic) {
+        $likePattern = '%' . addcslashes($fileName, '%_\\') . '%';
+        $hasAccess = false;
+        $stmt = $conn->prepare("SELECT message_id, sender_id, receiver_id, group_id, channel_id FROM messages WHERE file_url LIKE ?");
+        if ($stmt) {
+            $stmt->bind_param("s", $likePattern);
+            $msgResult = $stmt->execute() ? $stmt->get_result() : false;
+            // Signed uploads may be previewed before a message exists.
+            // Web A story blobs are served separately by weba/community.php.
+            $hasAccess = $msgResult && $msgResult->num_rows === 0
+                && Encryption::verifyFileToken($fileName, (string)($_GET['token'] ?? ''));
+
+            if ($msgResult && $msgResult->num_rows > 0) {
+                while ($m = $msgResult->fetch_assoc()) {
+                    $senderId = (int)$m['sender_id'];
+                    $receiverId = $m['receiver_id'] !== null ? (int)$m['receiver_id'] : null;
+                    $groupId = $m['group_id'] !== null ? (int)$m['group_id'] : null;
+                    $channelId = $m['channel_id'] !== null ? (int)$m['channel_id'] : null;
+
+                    if ($senderId === $userId || $receiverId === $userId) {
+                        $hasAccess = true;
+                        break;
                     }
-                }
-                $pmStmt->close();
-            }
-        }
 
-        // If not a user avatar or profile music track, enforce strict fail-closed message/story/token permission checks
-        if (!$isUserAvatar && !$isProfileMusic && $conn && $conn instanceof mysqli) {
-            $likePattern = '%' . addcslashes($fileName, '%_\\') . '%';
-            $hasAccess = $hasValidToken;
-            $stmt = $conn->prepare("SELECT message_id, sender_id, receiver_id, group_id, channel_id FROM messages WHERE file_url LIKE ?");
-            if ($stmt) {
-                $stmt->bind_param("s", $likePattern);
-                $stmt->execute();
-                $msgResult = $stmt->get_result();
-
-                if (!$hasAccess && $msgResult->num_rows > 0) {
-                    while ($m = $msgResult->fetch_assoc()) {
-                        $senderId = (int)$m['sender_id'];
-                        $receiverId = $m['receiver_id'] !== null ? (int)$m['receiver_id'] : null;
-                        $groupId = $m['group_id'] !== null ? (int)$m['group_id'] : null;
-                        $channelId = $m['channel_id'] !== null ? (int)$m['channel_id'] : null;
-
-                        if ($senderId === $userId || $receiverId === $userId) {
-                            $hasAccess = true;
-                            break;
-                        }
-
-                        if ($groupId !== null) {
-                            $checkGroup = $conn->prepare("SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ? LIMIT 1");
-                            if ($checkGroup) {
-                                $checkGroup->bind_param("ii", $groupId, $userId);
-                                $checkGroup->execute();
-                                $foundGroup = $checkGroup->get_result()->num_rows > 0;
-                                $checkGroup->close();
-                                if ($foundGroup) {
-                                    $hasAccess = true;
-                                    break;
-                                }
+                    if ($groupId !== null) {
+                        $checkGroup = $conn->prepare("SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ? LIMIT 1");
+                        if ($checkGroup) {
+                            $checkGroup->bind_param("ii", $groupId, $userId);
+                            $checkGroup->execute();
+                            $foundGroup = $checkGroup->get_result()->num_rows > 0;
+                            $checkGroup->close();
+                            if ($foundGroup) {
+                                $hasAccess = true;
+                                break;
                             }
                         }
+                    }
 
-                        if ($channelId !== null) {
-                            $checkChan = $conn->prepare("SELECT 1 FROM channels WHERE channel_id = ? AND (visibility = 'public' OR EXISTS(SELECT 1 FROM channel_members WHERE channel_id = ? AND user_id = ?)) LIMIT 1");
-                            if ($checkChan) {
-                                $checkChan->bind_param("iii", $channelId, $channelId, $userId);
-                                $checkChan->execute();
-                                $foundChan = $checkChan->get_result()->num_rows > 0;
-                                $checkChan->close();
-                                if ($foundChan) {
-                                    $hasAccess = true;
-                                    break;
-                                }
+                    if ($channelId !== null) {
+                        $checkChan = $conn->prepare("SELECT 1 FROM channels WHERE channel_id = ? AND (visibility = 'public' OR EXISTS(SELECT 1 FROM channel_members WHERE channel_id = ? AND user_id = ?)) LIMIT 1");
+                        if ($checkChan) {
+                            $checkChan->bind_param("iii", $channelId, $channelId, $userId);
+                            $checkChan->execute();
+                            $foundChan = $checkChan->get_result()->num_rows > 0;
+                            $checkChan->close();
+                            if ($foundChan) {
+                                $hasAccess = true;
+                                break;
                             }
                         }
                     }
                 }
-                $stmt->close();
             }
+            $stmt->close();
+        }
 
-            // Allow active story media for the owner or their contacts
-            if (!$hasAccess) {
-                $storyStmt = @$conn->prepare(
-                    "SELECT 1 FROM lc_stories s
-                     WHERE s.media_url LIKE ? AND s.expires_at > NOW()
-                       AND (s.user_id = ? OR EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = s.user_id AND c.contact_user_id = ?))
-                     LIMIT 1"
-                );
-                if ($storyStmt) {
-                    $storyStmt->bind_param("sii", $likePattern, $userId, $userId);
-                    if (@$storyStmt->execute()) {
-                        $storyRes = $storyStmt->get_result();
-                        if ($storyRes && $storyRes->num_rows > 0) {
-                            $hasAccess = true;
-                        }
-                    }
-                    $storyStmt->close();
-                }
-            }
-
-            if (!$hasAccess) {
-                http_response_code(403);
-                echo 'Forbidden: You do not have permission to access this attachment.';
-                exit;
-            }
+        if (!$hasAccess) {
+            http_response_code(403);
+            echo 'Forbidden: You do not have permission to access this attachment.';
+            exit;
         }
     }
 }
@@ -240,7 +217,6 @@ $mimeType = $mimeMap[$ext] ?? 'application/octet-stream';
 $inlineTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/flac', 'audio/wav', 'video/webm', 'video/mp4', 'video/quicktime', 'video/x-matroska', 'video/3gpp', 'application/pdf'];
 $disposition = in_array($mimeType, $inlineTypes, true) ? 'inline' : 'attachment';
 $totalSize = Encryption::getFileSize($fullPath);
-$fileName = basename($fullPath);
 
 // Support HTTP Range requests (crucial for video/audio seeking)
 $start = 0;
@@ -272,7 +248,7 @@ header("X-Content-Type-Options: nosniff");
 header("Content-Security-Policy: default-src 'none'; sandbox");
 header('Accept-Ranges: bytes');
 header('Content-Type: ' . $mimeType);
-header('Cache-Control: private, max-age=2592000, immutable');
+header('Cache-Control: private, no-cache');
 header('ETag: ' . $etag);
 header('Content-Disposition: ' . $disposition . '; filename="' . rawurlencode($fileName) . '"');
 
