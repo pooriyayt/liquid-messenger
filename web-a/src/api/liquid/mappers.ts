@@ -562,7 +562,7 @@ function extractFileName(url: string, meta: Record<string, any>, fallback: strin
 export function mapMessageReactions(rows?: any[]): ApiReactionCount[] | undefined {
   if (!Array.isArray(rows) || !rows.length) return undefined;
   return rows.map((r) => ({
-    chosenOrder: Number(r.mine) ? 0 : undefined,
+    chosenOrder: Number(r.mine) ? Number(r.chosen || 0) : undefined,
     count: Number(r.n || r.count || 1),
     reaction: { type: 'emoji', emoticon: String(r.emoji || r.reaction) },
   }));

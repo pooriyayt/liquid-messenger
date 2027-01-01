@@ -88,6 +88,7 @@ import {
 import { setActiveSyncChat, setSyncEmitter, startLiquidSync, stopLiquidSync, triggerImmediateSync } from './sync';
 
 let emitter: OnApiUpdate | undefined;
+const reactionWrites = new Map<number, Promise<any>>();
 
 const AVAILABLE_REACTION_EMOJIS = [
   '👍', '❤', '🔥', '🥰', '👏', '😁', '🤔', '🤯', '😱', '😢',
@@ -1769,11 +1770,19 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       const chat = a0?.chat as ApiChat;
       const messageId = Number(a0?.messageId || 0);
       const reactions = Array.isArray(a0?.reactions) ? a0.reactions : [];
-      const emoji = reactions[0]?.emoticon || '';
-      if (!messageId || !emoji) return undefined;
-      const res = await bridgeFetch<{ sets?: Record<string, any[]> }>('emotes', {
-        body: { mid: messageId, emoji },
-      });
+      const emojis = [...new Set(reactions.map((r: any) => r.emoticon).filter(Boolean))].slice(-3);
+      if (!messageId) return undefined;
+      const previous = reactionWrites.get(messageId);
+      const request = (previous || Promise.resolve()).catch(() => undefined).then(() =>
+        bridgeFetch('emotes', { body: { mid: messageId, emojis }, signal: AbortSignal.timeout?.(12000) }));
+      reactionWrites.set(messageId, request);
+      let res;
+      try {
+        res = await request;
+        if (reactionWrites.get(messageId) !== request) return true;
+      } finally {
+        if (reactionWrites.get(messageId) === request) reactionWrites.delete(messageId);
+      }
       const rows = res?.sets?.[String(messageId)] || [];
       emitter?.({
         '@type': 'updateMessage',

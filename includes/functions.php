@@ -1838,7 +1838,7 @@ function ensureReactionSchema($conn, $force = false) {
             `reaction_id` int(11) NOT NULL AUTO_INCREMENT,
             `message_id` int(11) NOT NULL,
             `user_id` int(11) NOT NULL,
-            `reaction` varchar(8) NOT NULL,
+            `reaction` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
             `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (`reaction_id`),
             UNIQUE KEY `message_user_reaction` (`message_id`, `user_id`, `reaction`),

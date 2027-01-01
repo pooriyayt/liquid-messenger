@@ -224,28 +224,95 @@ try {
     if ($action === 'emotes') {
         $ids = array_slice(array_unique(array_filter(array_map('intval', $input['ids'] ?? []))), 0, 100);
         if ($mid) {
-            $emoji = (string) ($input['emoji'] ?? '');
-            requireK(preg_match('/^[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}][\x{FE0F}\x{1F3FB}-\x{1F3FF}]?$/uD', $emoji), 'Invalid emoji');
+            $requested = $input['emojis'] ?? [$input['emoji'] ?? ''];
+            requireK(is_array($requested) && count($requested) <= 3, 'Maximum three reactions');
+            $wanted = [];
+            foreach ($requested as $emoji) {
+                requireK(is_string($emoji) && mb_strlen($emoji) <= 8 &&
+                    preg_match('/^[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}][\x{FE0F}\x{1F3FB}-\x{1F3FF}]?(?:\x{200D}[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}]\x{FE0F}?)*$/uD', $emoji), 'Invalid emoji');
+                $wanted[str_replace("\u{FE0F}", '', $emoji)] = $emoji;
+            }
+            requireK(kVisible("m.message_id=$mid", 1, 'ids')->num_rows);
+            // Unicode CI collations can give different emoji the same unique key.
+            ensureReactionSchema($conn);
+            static $reactionColChecked = false;
+            if (!$reactionColChecked) {
+                $reactionColChecked = true;
+                try {
+                    $colRes = $conn->query("SHOW FULL COLUMNS FROM message_reactions LIKE 'reaction'");
+                    $col = $colRes ? $colRes->fetch_assoc() : null;
+                    if ($col && ($col['Collation'] ?? '') !== 'utf8mb4_bin') {
+                        $conn->query("ALTER TABLE message_reactions MODIFY reaction VARCHAR(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL");
+                    }
+                } catch (Throwable $_) {
+                    // Continue safely on hosts with restricted ALTER privileges.
+                }
+            }
             $conn->begin_transaction();
-            kq("SELECT message_id FROM messages WHERE message_id=? FOR UPDATE", $mid);
-            requireK(kVisible("m.message_id=$mid")->num_rows);
-            $old = kq("SELECT reaction FROM message_reactions WHERE message_id=? AND user_id=?", $mid, $who)->fetch_all(MYSQLI_ASSOC);
-            kq("DELETE FROM message_reactions WHERE message_id=? AND user_id=?", $mid, $who);
-            if (!in_array($emoji, array_column($old, 'reaction'), true)) {
-                kq("INSERT INTO message_reactions(message_id,user_id,reaction) VALUES(?,?,?)", $mid, $who, $emoji);
+            $inTx = true;
+            $target = kq("SELECT sender_id,receiver_id,group_id,channel_id FROM messages WHERE message_id=? FOR UPDATE", $mid)->fetch_assoc();
+            requireK($target && kVisible("m.message_id=$mid", 1, 'ids')->num_rows);
+            $old = array_column(kq("SELECT reaction FROM message_reactions WHERE message_id=? AND user_id=? ORDER BY reaction_id", $mid, $who)->fetch_all(MYSQLI_ASSOC), 'reaction');
+            if (!isset($input['emojis'])) {
+                $canonical = array_map(fn($v) => str_replace("\u{FE0F}", '', $v), $old);
+                $index = array_search(array_key_first($wanted), $canonical, true);
+                $wanted = $old;
+                if ($index !== false) unset($wanted[$index]);
+                else $wanted[] = $emoji;
+                $wanted = array_slice($wanted, -3);
+            }
+            $wanted = array_values($wanted);
+            if ($old !== $wanted) {
+                kq("DELETE FROM message_reactions WHERE message_id=? AND user_id=?", $mid, $who);
+                foreach ($wanted as $value) {
+                    kq("INSERT INTO message_reactions(message_id,user_id,reaction) VALUES(?,?,?)", $mid, $who, $value);
+                }
+                kq("UPDATE messages SET updated_at=NOW() WHERE message_id=?", $mid);
+                $event = ['message_id'=>$mid, 'sender_id'=>$who];
+                if ($target['group_id'] || $target['channel_id']) {
+                    $field = $target['group_id'] ? 'group_id' : 'channel_id';
+                    $table = $target['group_id'] ? 'group_members' : 'channel_members';
+                    $room = (int)$target[$field];
+                    $event[$field] = $room;
+                    kq("INSERT INTO events (user_id,conversation_id,type,payload_json,created_at)
+                        SELECT user_id,?, 'reaction',?,NOW() FROM $table WHERE $field=? AND user_id<>?",
+                        $room, json_encode($event), $room, $who);
+                } else {
+                    $peer = (int)($target['sender_id'] == $who ? $target['receiver_id'] : $target['sender_id']);
+                    if ($peer && $peer !== $who) lc_record_event($peer, $who, 'reaction', $event, $conn);
+                }
             }
             $conn->commit();
+            $inTx = false;
             $ids = [$mid];
         }
-        if (!$ids) kok(['sets' => []]);
+        $offer = null;
+        $peer = (int)($input['peer'] ?? 0);
+        if ($peer > 0 && $peer !== $who) {
+            $offer = kq("SELECT w.slug AS version, u.full_name AS name FROM lc_chat_wallpapers w
+                JOIN users u ON u.user_id=w.user_id WHERE w.user_id=? AND w.chat_key=? AND CHAR_LENGTH(w.slug)=32",
+                $peer, "offer:$who")->fetch_assoc();
+            if ($offer && isset($offer['name'])) {
+                $offer['name'] = (string) (decryptProfileField($offer['name']) ?: $offer['name']);
+            }
+        }
+        if (!$ids) kok(['sets' => [], 'offer'=>$offer]);
         $visible = kVisible('m.message_id IN (' . implode(',', $ids) . ')', 100, 'ids');
         $sets = [];
         while ($r = $visible->fetch_assoc()) $sets[$r['message_id']] = [];
         if ($sets) {
-            $rs = kq("SELECT message_id,BINARY reaction AS emoji,COUNT(*) AS n,MAX(user_id=$who) AS mine FROM message_reactions WHERE message_id IN (" . implode(',', array_keys($sets)) . ") GROUP BY message_id,BINARY reaction");
+            $rs = kq("SELECT message_id,BINARY reaction AS emoji,COUNT(*) AS n,MAX(user_id=$who) AS mine,MIN(IF(user_id=$who,reaction_id,NULL)) AS chosen FROM message_reactions WHERE message_id IN (" . implode(',', array_keys($sets)) . ") GROUP BY message_id,BINARY reaction");
             while ($r = $rs->fetch_assoc()) $sets[$r['message_id']][] = $r;
         }
-        kok(['sets' => $sets]);
+        $receipts = [];
+        $peer = (int)($input['peer'] ?? 0);
+        if ($peer > 0 && $peer !== $who && $sets) {
+            $rows = kq("SELECT message_id, UNIX_TIMESTAMP(read_at) AS stamp FROM messages
+                WHERE sender_id=? AND receiver_id=? AND group_id IS NULL AND COALESCE(channel_id,0)=0
+                AND read_at IS NOT NULL AND message_id IN (" . implode(',', array_keys($sets)) . ")", $who, $peer);
+            while ($row=$rows->fetch_assoc()) $receipts[$row['message_id']]=(int)$row['stamp'];
+        }
+        kok(['sets' => $sets, 'receipts' => $receipts, 'offer'=>$offer]);
     }
 
     requireK($action === 'manage');
@@ -270,6 +337,7 @@ try {
         kok(['available'=>$available]);
     }
 
+    if ($op === 'wall_offer') require __DIR__.'/wall_offer.php';
     if ($op === 'preview') require __DIR__.'/preview.php';
     if ($op === 'stories' || $op === 'topics') {
         require __DIR__ . '/community.php';

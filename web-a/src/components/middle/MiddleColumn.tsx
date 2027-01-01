@@ -1,4 +1,5 @@
 import type { ElementRef } from '@teact';
+import { WallpaperOffer } from '../common/LocalWallpaper';
 import { memo, useEffect, useRef, useState } from '@teact';
 import { getActions, withGlobal } from '../../global';
 
@@ -633,6 +634,7 @@ function MiddleColumn({
         />
       )}
       <div id="middle-column-portals" />
+      {chatId && <WallpaperOffer key={chatId} chatId={chatId} />}
       <NewsFeedColumn />
       <AudioPlayer
         isIsland

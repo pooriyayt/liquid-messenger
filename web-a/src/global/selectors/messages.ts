@@ -389,6 +389,7 @@ export function selectIsMessageUnread<T extends GlobalState>(
     return false;
   }
 
+  if (message.isOutgoing && message.readDate) return false;
   return messageListType === 'scheduled' || isMessageLocal(message)
     || !lastReadOutboxMessageId || lastReadOutboxMessageId < message.id;
 }
@@ -1515,7 +1516,7 @@ export function selectDefaultReaction<T extends GlobalState>(global: T, chatId: 
 }
 
 export function selectMaxUserReactions<T extends GlobalState>(global: T): number {
-  return selectCurrentLimit(global, 'maxReactions');
+  return 3;
 }
 
 // Slow, not to be used in `withGlobal`
