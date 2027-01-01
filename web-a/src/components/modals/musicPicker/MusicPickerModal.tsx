@@ -381,22 +381,43 @@ const MusicPickerModal = ({
     }, true);
   });
 
+  const localFilteredRows = useMemo<TrackRowData[]>(() => {
+    if (hasMusicSearchBot || !isSearchMode) return MEMO_EMPTY_ARRAY;
+    const needle = trimmedQuery.toLowerCase();
+    const seen = new Set<string>();
+    const matches: TrackRowData[] = [];
+    for (const row of [...profileRows, ...sharedRows]) {
+      if (seen.has(row.audio.id)) continue;
+      const haystack = `${row.audio.title || ''} ${row.audio.performer || ''} ${row.audio.fileName || ''}`.toLowerCase();
+      if (haystack.includes(needle)) {
+        seen.add(row.audio.id);
+        matches.push(row);
+      }
+    }
+    return matches;
+  }, [hasMusicSearchBot, isSearchMode, profileRows, sharedRows, trimmedQuery]);
+
   const isProfileLoading = !savedMusic?.isLoaded && !profileRows.length;
   const isSharedLoading = Boolean(shared?.isLoading);
   const isGlobalLoading = Boolean(globalResults?.isLoading);
   const isDefaultReady = shared !== undefined && !(isSharedLoading && !sharedRows.length) && !isProfileLoading;
   const isGlobalReady = hasMusicSearchBot
     ? globalResults?.query === trimmedQuery && !(isGlobalLoading && !globalRows.length)
-    : Boolean(isAppConfigLoaded);
+    : isDefaultReady;
 
   const searchDisplayRef = useRef<SearchDisplay>();
   if (isSearchMode && isGlobalReady) {
-    searchDisplayRef.current = { key: trimmedQuery, rows: globalRows };
+    searchDisplayRef.current = {
+      key: trimmedQuery,
+      rows: hasMusicSearchBot ? globalRows : localFilteredRows,
+    };
   }
   const searchDisplay = isSearchMode ? searchDisplayRef.current : undefined;
   const isShowingSearchResults = Boolean(searchDisplay);
-  const isSearchLoading = isSearchMode && searchDisplay?.key !== trimmedQuery;
-  const isSearching = isSearchMode ? isSearchLoading || isGlobalLoading : !isDefaultReady || isSharedLoading;
+  const isSearchLoading = hasMusicSearchBot && isSearchMode && searchDisplay?.key !== trimmedQuery;
+  const isSearching = isSearchMode
+    ? (hasMusicSearchBot ? isSearchLoading || isGlobalLoading : !isDefaultReady || isSharedLoading)
+    : !isDefaultReady || isSharedLoading;
 
   const contentActiveKey = useTransitionActiveKey([isShowingSearchResults, searchDisplay?.key, isDefaultReady]);
 
@@ -461,7 +482,7 @@ const MusicPickerModal = ({
 
     return (
       <>
-        <IslandTitle>{lang('AudioSearchGlobal')}</IslandTitle>
+        <IslandTitle>{lang(hasMusicSearchBot ? 'AudioSearchGlobal' : 'AudioSearchChats')}</IslandTitle>
         <Island className={styles.island}>
           {renderRows(rows, SINGLE_SOURCE)}
         </Island>

@@ -157,15 +157,22 @@ try {
         }
 
         $targetId = (int) ($input['user_id'] ?? $_GET['user_id'] ?? $meId);
+        $offset = max(0, (int) ($input['offset'] ?? $_GET['offset'] ?? 0));
+        $limit = max(1, min(100, (int) ($input['limit'] ?? $_GET['limit'] ?? 100)));
+        $countSt = $conn->prepare('SELECT COUNT(*) AS cnt FROM lc_saved_music WHERE user_id = ?');
+        $countSt->bind_param('i', $targetId);
+        $countSt->execute();
+        $totalCount = (int) ($countSt->get_result()->fetch_assoc()['cnt'] ?? 0);
+        $countSt->close();
         $st = $conn->prepare(
             'SELECT media_key, message_id, file_url, title, performer, duration, mime_type, file_size, UNIX_TIMESTAMP(created_at) AS created_at_unix
-             FROM lc_saved_music WHERE user_id = ? ORDER BY sort_order ASC, id DESC LIMIT 100'
+             FROM lc_saved_music WHERE user_id = ? ORDER BY sort_order ASC, id DESC LIMIT ? OFFSET ?'
         );
-        $st->bind_param('i', $targetId);
+        $st->bind_param('iii', $targetId, $limit, $offset);
         $st->execute();
         $items = $st->get_result()->fetch_all(MYSQLI_ASSOC);
         $st->close();
-        lcx_json(['success' => true, 'items' => $items]);
+        lcx_json(['success' => true, 'items' => $items, 'count' => $totalCount]);
     }
 
     if ($action === 'chat_folders') {

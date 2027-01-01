@@ -2,6 +2,7 @@ import { confirmRecording } from '../../util/speech/voiceDraft';
 import { registerDirectMediaUrl } from './mediaMap';
 // Full Liquid Chat PHP/MySQL implementation of Telegram Web A's callApi methods.
 import type {
+  ApiAudio,
   ApiAvailableReaction,
   ApiChat,
   ApiChatFullInfo,
@@ -2383,6 +2384,43 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
     case 'fetchSavedMusicIds': {
       const res = await bridgeFetch<{ items?: any[] }>('saved_music', { body: { op: 'list', user_id: meId } }).catch(() => ({ items: [] }));
       return (res?.items || []).map((i: any) => String(i.media_key));
+    }
+    case 'fetchSavedMusic': {
+      const targetUserId = a0?.user?.id ? Number(parsePeerId(String(a0.user.id)).id) : meId;
+      const offset = Number(a0?.offset || 0);
+      const limit = Number(a0?.limit || 50);
+      const res = await bridgeFetch<{ items?: any[]; count?: number }>('saved_music', {
+        body: { op: 'list', user_id: targetUserId, offset, limit },
+      }).catch(() => ({ items: [], count: 0 }));
+      const items = Array.isArray(res?.items) ? res.items : [];
+      const audios: ApiAudio[] = items.reduce<ApiAudio[]>((acc, item) => {
+        const mediaId = String(item.media_key || '');
+        const fileUrl = String(item.file_url || '');
+        if (!mediaId || !fileUrl) return acc;
+        const mimeType = String(item.mime_type || 'audio/mpeg');
+        const ext = mimeType.includes('ogg') ? 'ogg'
+          : mimeType.includes('wav') ? 'wav'
+            : mimeType.includes('flac') ? 'flac'
+              : mimeType.includes('mp4') || mimeType.includes('m4a') ? 'm4a'
+                : 'mp3';
+        const title = String(item.title || 'Audio');
+        registerMediaUrl(`document${mediaId}`, fileUrl, mimeType);
+        acc.push({
+          mediaType: 'audio',
+          id: mediaId,
+          mimeType,
+          fileName: title.includes('.') ? title : `${title}.${ext}`,
+          duration: Number(item.duration || 0),
+          size: Number(item.file_size || 0),
+          title,
+          performer: item.performer ? String(item.performer) : undefined,
+        });
+        return acc;
+      }, []);
+      return {
+        audios,
+        count: Number(res?.count ?? audios.length),
+      };
     }
     case 'saveMusic': {
       const audio = a0?.audio;
