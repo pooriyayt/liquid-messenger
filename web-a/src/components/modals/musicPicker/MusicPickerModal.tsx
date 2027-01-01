@@ -174,7 +174,8 @@ const MusicPickerModal = ({
   }, [hasMusicSearchBot, retryGlobalSearch]);
 
   useEffect(() => {
-    if (!isOpen || !currentUserId || savedMusic) return;
+    if (!isOpen || !currentUserId) return;
+    if (savedMusic?.isLoaded || savedMusic?.isLoading || savedMusic?.isFullyLoaded) return;
 
     loadSavedMusic({ userId: currentUserId });
   }, [isOpen, currentUserId, savedMusic, loadSavedMusic]);

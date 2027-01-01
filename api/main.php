@@ -4931,6 +4931,23 @@ switch ($action) {
             }
         }
 
+        $savedMusic = null;
+        $smStmt = @$conn->prepare(
+            'SELECT media_key, message_id, file_url, title, performer, duration, mime_type, file_size
+             FROM lc_saved_music WHERE user_id = ? ORDER BY sort_order ASC, id DESC LIMIT 1'
+        );
+        if ($smStmt) {
+            $tUid = (int) $row['user_id'];
+            $smStmt->bind_param('i', $tUid);
+            if (@$smStmt->execute()) {
+                $smRow = $smStmt->get_result()->fetch_assoc();
+                if ($smRow) {
+                    $savedMusic = $smRow;
+                }
+            }
+            $smStmt->close();
+        }
+
         echo json_encode([
             'success' => true,
             'profile' => [
@@ -4946,7 +4963,8 @@ switch ($action) {
                 'profile_pic_hidden' => $canSeePhoto ? 0 : 1,
                 'emoji_status' => $emojiStatus,
                 'birthday' => $birthday,
-                'personal_avatar_url' => $personalAvatar
+                'personal_avatar_url' => $personalAvatar,
+                'saved_music' => $savedMusic
             ]
         ]);
         break;

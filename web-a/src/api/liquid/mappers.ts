@@ -1,5 +1,6 @@
 // Pure mapping layer between Liquid Chat PHP/MySQL rows and Telegram Web A API types.
 import type {
+  ApiAudio,
   ApiChat,
   ApiChatAdminRights,
   ApiChatBannedRights,
@@ -246,6 +247,31 @@ export function mapUser(row: any, currentUserId: number): { user: ApiUser; statu
   return { user, status: mapUserStatus(row) };
 }
 
+export function mapSavedMusicItem(item: any): ApiAudio | undefined {
+  if (!item) return undefined;
+  const mediaId = String(item.media_key || '');
+  const fileUrl = String(item.file_url || '');
+  if (!mediaId || !fileUrl) return undefined;
+  const mimeType = String(item.mime_type || 'audio/mpeg');
+  const ext = mimeType.includes('ogg') ? 'ogg'
+    : mimeType.includes('wav') ? 'wav'
+      : mimeType.includes('flac') ? 'flac'
+        : mimeType.includes('mp4') || mimeType.includes('m4a') ? 'm4a'
+          : 'mp3';
+  const title = String(item.title || 'Audio');
+  registerMediaUrl(`document${mediaId}`, fileUrl, mimeType);
+  return {
+    mediaType: 'audio',
+    id: mediaId,
+    mimeType,
+    fileName: title.includes('.') ? title : `${title}.${ext}`,
+    duration: Number(item.duration || 0),
+    size: Number(item.file_size || 0),
+    title,
+    performer: item.performer ? String(item.performer) : undefined,
+  };
+}
+
 export function mapUserFullInfo(row: any): ApiUserFullInfo {
   const bio = row?.bio_hidden ? undefined : (row?.bio || undefined);
   let birthday: ApiUserFullInfo['birthday'];
@@ -261,9 +287,11 @@ export function mapUserFullInfo(row: any): ApiUserFullInfo {
       };
     }
   }
+  const savedMusic = row?.saved_music ? mapSavedMusicItem(row.saved_music) : undefined;
   return {
     bio,
     birthday,
+    savedMusic,
     commonChatsCount: 0,
     noVoiceMessages: false,
   };

@@ -279,6 +279,9 @@ export function updateUserSavedMusic<T extends GlobalState>(
 
 // @optimization Allows to avoid redundant updates which cause a lot of renders
 export function addUserStatuses<T extends GlobalState>(global: T, newById: Record<string, ApiUserStatus>): T {
+  if (!newById) {
+    return global;
+  }
   const { statusesById } = global.users;
 
   const changedIds = Object.keys(newById).filter((id) => !areDeepEqual(statusesById[id], newById[id]));

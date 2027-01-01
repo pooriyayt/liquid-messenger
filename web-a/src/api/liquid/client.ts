@@ -9,6 +9,7 @@ export type LiquidSessionInfo = {
   bio: string;
   profile_pic: string;
   emoji_status?: string;
+  saved_music?: any;
   offset: number;
   token: string;
   transport_key: string;

@@ -48,6 +48,7 @@ import {
   mapMessageReactions,
   mapPollPayloadToContent,
   mapPrivacyFromApi,
+  mapSavedMusicItem,
   mapTextEnvelope,
   mapUser,
   mapUserFullInfo,
@@ -389,7 +390,7 @@ function buildLocalPendingMessage(
   text: string,
   attachment?: any,
   replyToId?: number,
-  extra?: { entities?: any[]; richMessage?: any; sticker?: any; gif?: any; poll?: any; todo?: any },
+  extra?: { entities?: any[]; richMessage?: any; sticker?: any; gif?: any; audio?: ApiAudio; poll?: any; todo?: any },
 ): ApiMessage {
   const content: any = {};
   if (extra?.poll) {
@@ -402,6 +403,8 @@ function buildLocalPendingMessage(
     content.sticker = extra.sticker;
   } else if (extra?.gif) {
     content.video = { ...extra.gif, isGif: true };
+  } else if (extra?.audio) {
+    content.audio = extra.audio;
   } else if (text || extra?.richMessage) {
     const emojiOnlyCount = !extra?.entities?.length && !extra?.richMessage ? countEmojiOnly(text) : undefined;
     if (text) {
@@ -541,6 +544,7 @@ export async function initializeLiquidClient(): Promise<void> {
     }, session.user_id);
     const fullInfo: ApiUserFullInfo = {
       bio: session.bio || undefined,
+      savedMusic: session.saved_music ? mapSavedMusicItem(session.saved_music) : undefined,
     };
 
     emitter?.({
@@ -1374,6 +1378,7 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       const attachment = params.attachment;
       const sticker = params.sticker;
       const gif = params.gif;
+      const audio = params.audio as ApiAudio | undefined;
       const rawPoll = params.poll;
       const rawTodo = params.todo;
       const serialized = serializeRichOrFormattedText(params.text, params.entities, params.richMessage);
@@ -1423,6 +1428,7 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
             richMessage: serialized.richMessage,
             sticker,
             gif,
+            audio,
             poll: pollObj,
             todo: todoEnvelope ? { mediaType: 'todo', todo: todoEnvelope.todo, completions: [] } : undefined,
           },
@@ -1494,6 +1500,38 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
             duration: gif.duration,
             isGif: true,
           }),
+          topicId, replyToId,
+        });
+      } else if (audio) {
+        let rawUrl = getRegisteredMediaUrl(`document${audio.id}`) || '';
+        if (rawUrl.startsWith(window.location.origin)) {
+          rawUrl = rawUrl.slice(window.location.origin.length);
+        }
+        const fileUrl = rawUrl.replace(/^\.\//, '').replace(/^(\.\.\/)+/, '').replace(/^\/+/, '');
+        const mimeType = audio.mimeType || 'audio/mpeg';
+        const fileName = audio.fileName || (audio.title ? `${audio.title}.mp3` : 'audio.mp3');
+        savePendingSend({
+          chatId,
+          localMessageId,
+          clientMsgId,
+          messageType: 'audio',
+          text: serialized.previewText,
+          uploadedFileUrl: fileUrl,
+          uploadedSize: Number(audio.size || 0),
+          filename: fileName,
+          mimeType,
+          metaJson: buildMessageMetaJson(
+            serialized.previewText,
+            fileName,
+            Number(audio.size || 0),
+            mimeType,
+            {
+              duration: Number(audio.duration || 0),
+              title: audio.title,
+              performer: audio.performer,
+              entities: serialized.entities,
+            },
+          ),
           topicId, replyToId,
         });
       } else if (attachment) {
@@ -1753,7 +1791,15 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
         const cid = r.group_id ? groupPeerId(r.group_id) : (r.channel_id ? channelPeerId(r.channel_id) : userPeerId(r.user_id || r.sender_id));
         return mapMessage(r, cid, meId);
       });
-      return { messages, users: [], chats: [], totalCount: messages.length, nextOffsetRate: 0 };
+      return {
+        messages,
+        users: [],
+        chats: [],
+        userStatusesById: {},
+        totalCount: res?.next ? messages.length + 1 : messages.length,
+        nextOffsetRate: 0,
+        nextOffsetId: res?.next || undefined,
+      };
     }
 
     // ───────── Contacts ─────────
@@ -2394,27 +2440,8 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       }).catch(() => ({ items: [], count: 0 }));
       const items = Array.isArray(res?.items) ? res.items : [];
       const audios: ApiAudio[] = items.reduce<ApiAudio[]>((acc, item) => {
-        const mediaId = String(item.media_key || '');
-        const fileUrl = String(item.file_url || '');
-        if (!mediaId || !fileUrl) return acc;
-        const mimeType = String(item.mime_type || 'audio/mpeg');
-        const ext = mimeType.includes('ogg') ? 'ogg'
-          : mimeType.includes('wav') ? 'wav'
-            : mimeType.includes('flac') ? 'flac'
-              : mimeType.includes('mp4') || mimeType.includes('m4a') ? 'm4a'
-                : 'mp3';
-        const title = String(item.title || 'Audio');
-        registerMediaUrl(`document${mediaId}`, fileUrl, mimeType);
-        acc.push({
-          mediaType: 'audio',
-          id: mediaId,
-          mimeType,
-          fileName: title.includes('.') ? title : `${title}.${ext}`,
-          duration: Number(item.duration || 0),
-          size: Number(item.file_size || 0),
-          title,
-          performer: item.performer ? String(item.performer) : undefined,
-        });
+        const mapped = mapSavedMusicItem(item);
+        if (mapped) acc.push(mapped);
         return acc;
       }, []);
       return {
@@ -2428,12 +2455,19 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       if (a0?.shouldRemove) {
         await bridgeFetch('saved_music', { body: { op: 'unsave', media_key: String(audio.id) } });
       } else {
-        const url = getRegisteredMediaUrl(`document${audio.id}`) || '';
+        let rawUrl = getRegisteredMediaUrl(`document${audio.id}`) || '';
+        if (rawUrl.startsWith(window.location.origin)) {
+          rawUrl = rawUrl.slice(window.location.origin.length);
+        }
+        rawUrl = rawUrl.replace(/^\.\//, '').replace(/^(\.\.\/)+/, '').replace(/^\/+/, '');
+        if (!rawUrl || rawUrl.startsWith('blob:') || rawUrl.startsWith('data:')) {
+          return false;
+        }
         await bridgeFetch('saved_music', {
           body: {
             op: 'save',
             media_key: String(audio.id),
-            file_url: url.startsWith('../') ? url.slice(3) : url,
+            file_url: rawUrl,
             title: audio.title || audio.fileName || 'Audio',
             performer: audio.performer || '',
             duration: Number(audio.duration || 0),
@@ -2597,6 +2631,12 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
     case 'fetchNotificationExceptions':
     case 'fetchMessageViews':
       return undefined;
+    case 'fetchPeerStories':
+      return { stories: {}, lastReadStoryId: undefined };
+    case 'fetchPeerProfileStories':
+    case 'fetchStoriesArchive':
+    case 'fetchAlbumStories':
+      return { stories: {}, pinnedIds: [], count: 0 };
     case 'checkUsername': {
       const username = String(a0?.username ?? a0 ?? '').trim().replace(/^@/, '');
       if (!/^[a-zA-Z0-9_]{3,32}$/.test(username)) return { result: false, error: 'USERNAME_INVALID' };

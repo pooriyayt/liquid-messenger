@@ -10,9 +10,26 @@ const CACHE_UPDATE_TIMEOUT = 30000;
 export async function respondWithCacheNetworkFirst(e: FetchEvent) {
   const abortController = new AbortController();
   const cachePromise = self.caches.open(ASSET_CACHE_NAME);
-  const remotePromise = fetchAsset(e.request, abortController.signal, true);
+  const isHtmlOrNav = e.request.mode === 'navigate' || /\.html?(?:$|\?)/i.test(e.request.url);
+  const remotePromise = fetchAsset(e.request, abortController.signal, isHtmlOrNav ? 'no-store' : 'no-cache');
 
   e.waitUntil(cacheAssetResponse(e.request, cachePromise, remotePromise, abortController));
+
+  // For HTML/navigation requests, always prefer the live network response when online so users never get stuck on old bundles.
+  if (isHtmlOrNav) {
+    try {
+      const remote = await remotePromise;
+      if (remote.response.ok) {
+        return remote.response;
+      }
+      const cached = await resolveCachedResponse(e.request, cachePromise);
+      return cached || remote.response;
+    } catch {
+      const cached = await resolveCachedResponse(e.request, cachePromise);
+      if (cached) return cached;
+      throw new Error('Network unavailable');
+    }
+  }
 
   const remote = await resolveWithTimeout(remotePromise, TIMEOUT);
   if (remote?.response.ok) {
@@ -75,11 +92,11 @@ async function resolveCachedResponse(request: Request, cachePromise: Promise<Cac
 async function fetchAsset(
   request: Request,
   abortSignal: AbortSignal,
-  bypassHttpCache = false,
+  cacheMode?: RequestCache,
 ): Promise<AssetResponse> {
   const response = await fetch(
     request,
-    bypassHttpCache ? { signal: abortSignal, cache: 'no-cache' } : { signal: abortSignal },
+    cacheMode ? { signal: abortSignal, cache: cacheMode } : { signal: abortSignal },
   );
 
   return {

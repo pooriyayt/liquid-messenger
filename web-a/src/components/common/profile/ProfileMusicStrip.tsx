@@ -97,10 +97,21 @@ const ProfileMusicStrip = ({
       onClick={handleClick}
       onKeyDown={handleKeyDown}
     >
-      <Icon name="music-note" className={styles.icon} />
-      <span className={styles.title}>{renderText(audio.title || audio.fileName)}</span>
-      {audio.performer && <span className={styles.performer}>{renderText(audio.performer)}</span>}
-      <Icon name="next" className={styles.chevron} />
+      <div className={styles.pill}>
+        <span className={styles.iconBadge}>
+          <Icon name="music-note" className={styles.icon} />
+        </span>
+        <span className={styles.textGroup}>
+          <span className={styles.title}>{renderText(audio.title || audio.fileName)}</span>
+          {audio.performer && (
+            <>
+              <span className={styles.separator} aria-hidden="true">·</span>
+              <span className={styles.performer}>{renderText(audio.performer)}</span>
+            </>
+          )}
+        </span>
+        <Icon name="next" className={styles.chevron} />
+      </div>
     </div>
   );
 };

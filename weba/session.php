@@ -51,6 +51,23 @@ if ($esStmt) {
     $esStmt->close();
 }
 
+$savedMusic = null;
+$smStmt = @$conn->prepare(
+    'SELECT media_key, message_id, file_url, title, performer, duration, mime_type, file_size
+     FROM lc_saved_music WHERE user_id = ? ORDER BY sort_order ASC, id DESC LIMIT 1'
+);
+if ($smStmt) {
+    $uidInt = (int) $u['user_id'];
+    $smStmt->bind_param('i', $uidInt);
+    if (@$smStmt->execute()) {
+        $smRow = $smStmt->get_result()->fetch_assoc();
+        if ($smRow) {
+            $savedMusic = $smRow;
+        }
+    }
+    $smStmt->close();
+}
+
 echo json_encode([
     'success' => true,
     'user_id' => (int) $u['user_id'],
@@ -59,6 +76,7 @@ echo json_encode([
     'bio' => (string) ($u['bio'] ?? ''),
     'profile_pic' => (string) ($u['profile_pic'] ?? 'default.png'),
     'emoji_status' => $emojiStatus,
+    'saved_music' => $savedMusic,
     'offset' => $offset,
     'transport_key' => base64_encode(sodium_crypto_box_publickey($_SESSION['lc_box_pair'])),
     'transport_time' => time(),

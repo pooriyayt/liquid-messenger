@@ -555,7 +555,7 @@
 
 // The music band lies along the bottom edge. The header grows by it, so everything else keeps its place above it.
 .hasMusic {
-  --music-band-height: 1.5rem;
+  --music-band-height: 2.75rem;
 }
 
 .hasMusic:not(.minimized) .info {
