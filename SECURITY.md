@@ -39,3 +39,23 @@
 4. پیشنهاد اصلاحی یا پچ در صورت وجود
 
 گزارش شما بررسی شده و در صورت تایید، اصلاحیه مربوطه به شاخه `main` اضافه خواهد شد.
+
+## Local secret scanning
+
+Install Gitleaks 8.30.1 or a compatible v8 release from
+[the official releases](https://github.com/gitleaks/gitleaks/releases).
+Put the executable on PATH. From the repository root, enable the hooks once per clone:
+
+```sh
+git config --local core.hooksPath .githooks
+git hook run pre-commit
+```
+
+The commit hook scans staged changes. The push hook scans outgoing commits,
+including intermediate changes and merge diffs. New branches and tags can
+trigger a full history scan. Both hooks block on missing Gitleaks or errors.
+Review redacted findings locally. Rotate exposed credentials before cleaning
+up history. Never paste secrets into issues or pull requests.
+
+GitHub push protection remains enabled independently of these local hooks.
+Review release archives separately because Git hooks only inspect Git changes.

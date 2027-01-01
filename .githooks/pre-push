@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+while read -r local_ref tip remote_ref base; do
+  case "$tip" in
+    *[!0]*) ;;
+    *) continue ;; # Ref deletion
+  esac
+  # Scan all reachable history on new branches and unknown remote bases.
+  range="$tip"
+  if git cat-file -e "$base^{commit}" 2>/dev/null; then
+    range="$base..$tip"
+  fi
+  sh .githooks/scan --log-opts="--full-history -m $range" </dev/null
+done
