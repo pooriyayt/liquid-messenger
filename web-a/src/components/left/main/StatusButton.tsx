@@ -11,6 +11,7 @@ import useTimeout from '../../../hooks/schedulers/useTimeout';
 import useAppLayout from '../../../hooks/useAppLayout';
 import useEffectWithPrevDeps from '../../../hooks/useEffectWithPrevDeps';
 import useFlag from '../../../hooks/useFlag';
+import useLang from '../../../hooks/useLang';
 
 import CustomEmoji from '../../common/CustomEmoji';
 import GiftEffectWrapper from '../../common/gift/GiftEffectWrapper';
@@ -36,6 +37,7 @@ const StatusButton = ({ emojiStatus, collectibleStatuses, isAccountFrozen }: Sta
   const [isEffectShown, showEffect, hideEffect] = useFlag(false);
   const [isStatusPickerOpen, openStatusPicker, closeStatusPicker] = useFlag(false);
   const { isMobile } = useAppLayout();
+  const lang = useLang();
 
   const collectibleEmojiStatus = emojiStatus?.type === 'collectible' ? emojiStatus : undefined;
 
@@ -85,6 +87,7 @@ const StatusButton = ({ emojiStatus, collectibleStatuses, isAccountFrozen }: Sta
         size="smaller"
         color="translucent"
         className="emoji-status"
+        ariaLabel={lang('PremiumPreviewEmojiStatus')}
         onClick={handleEmojiStatusClick}
       >
         {emojiStatus ? (

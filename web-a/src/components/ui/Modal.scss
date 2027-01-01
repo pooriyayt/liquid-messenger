@@ -127,7 +127,7 @@
         transform 0.2s ease,
         opacity 0.2s ease;
 
-      corner-shape: squircle;
+      corner-shape: round;
 
       body.no-page-transitions & {
         transform: none !important;

@@ -20,6 +20,9 @@
   --composer-main-button-height: 2.5rem;
 
   @media (max-width: 600px) {
+    --composer-height: 3.25rem;
+    --composer-main-button-width: 2.75rem;
+    --composer-main-button-height: 2.75rem;
     --composer-min-bottom-reserve:
       calc(
         var(--composer-height) + var(--composer-bottom-gap-mobile) + env(safe-area-inset-bottom, 0px)

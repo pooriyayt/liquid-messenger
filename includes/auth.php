@@ -58,7 +58,8 @@ class Auth {
             $userId = $stmt->insert_id;
             return ['success' => true, 'user_id' => $userId];
         } else {
-            return ['success' => false, 'message' => 'Registration failed: ' . $conn->error];
+            error_log('Auth::register failed: ' . $conn->error);
+            return ['success' => false, 'message' => 'Registration failed. Please try again.'];
         }
     }
 
@@ -85,16 +86,8 @@ class Auth {
         }
 
         if (!$stmt) {
-            $checkTable = $conn->query("SHOW TABLES LIKE 'users'");
-            if (!$checkTable || $checkTable->num_rows === 0) {
-                if (file_exists(dirname(__DIR__) . '/install.php')) {
-                    @unlink(dirname(__DIR__) . '/installed.lock');
-                    @unlink(dirname(__DIR__) . '/storage/installed.lock');
-                    header('Location: install.php');
-                    exit;
-                }
-            }
-            return ['success' => false, 'message' => 'خطای دیتابیس یا عدم وجود جدول کاربران: ' . ($conn ? $conn->error : 'No DB')];
+            error_log('Auth::login prepare failed: ' . ($conn ? $conn->error : 'No DB connection'));
+            return ['success' => false, 'message' => 'Authentication service temporarily unavailable'];
         }
 
         $stmt->bind_param("s", $username);
@@ -102,10 +95,12 @@ class Auth {
         $result = $stmt->get_result();
 
         if ($result->num_rows === 0) {
-            return ['success' => false, 'message' => 'User not found'];
+            $stmt->close();
+            return ['success' => false, 'message' => 'Invalid username or password'];
         }
 
         $user = $result->fetch_assoc();
+        $stmt->close();
 
         // Verify password
         if (password_verify($password, $user['password'])) {
@@ -129,7 +124,7 @@ class Auth {
 
             return ['success' => true, 'user' => $user];
         } else {
-            return ['success' => false, 'message' => 'Invalid password'];
+            return ['success' => false, 'message' => 'Invalid username or password'];
         }
     }
 

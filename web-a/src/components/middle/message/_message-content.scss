@@ -479,20 +479,27 @@
   }
 
   &.has-solid-background {
-    --surface-breakout-margin: -0.5rem;
+    --lc-bubble-pad-top: 0.4375rem;
+    --lc-bubble-pad-bottom: 0.4375rem;
+    --lc-bubble-pad-inline: 0.5625rem;
+    --surface-breakout-margin: calc(var(--lc-bubble-pad-inline) * -1);
 
-    padding: 0.3125rem 0.5rem 0.375rem;
+    padding: var(--lc-bubble-pad-top) var(--lc-bubble-pad-inline) var(--lc-bubble-pad-bottom);
 
     [data-bubble-top-media] {
       overflow: hidden;
-      margin-top: -0.3125rem;
+      margin-top: calc(var(--lc-bubble-pad-top) * -1);
       border-top-left-radius: var(--border-top-left-radius);
       border-top-right-radius: var(--border-top-right-radius);
     }
   }
 
+  &.has-solid-background.text:not(.custom-shape) {
+    min-height: 2.1875rem;
+  }
+
   body.is-ios &.has-solid-background {
-    padding-bottom: 0.4375rem;
+    padding-bottom: var(--lc-bubble-pad-bottom);
   }
 
   body.is-ios .Message.own &.has-solid-background {
@@ -682,8 +689,10 @@
   // Moved below `.has-subheader` to overwrite its styles
   &.is-inverted-media.has-fact-check .media-inner:not(.file-preview),
   &.is-inverted-media.has-fact-check .Album,
+  &.is-inverted-media.has-fact-check > .content-inner > .PaidMediaOverlay,
   &.text:not(.is-inverted-media) .media-inner:not(.file-preview),
-  &.text:not(.is-inverted-media) .Album {
+  &.text:not(.is-inverted-media) .Album,
+  &.text:not(.is-inverted-media) > .content-inner > .PaidMediaOverlay {
     margin-bottom: 0.375rem !important;
 
     body.is-ios .Message.own & {
@@ -719,12 +728,13 @@
   &.is-via-bot,
   &.has-subheader,
   &.is-forwarded {
-    --message-media-breakout-left: 0.5rem;
-    --message-media-breakout-right: 0.5rem;
+    --message-media-breakout-left: var(--lc-bubble-pad-inline, 0.5625rem);
+    --message-media-breakout-right: var(--lc-bubble-pad-inline, 0.5625rem);
 
     > .content-inner {
       > .media-inner,
-      > .Album {
+      > .Album,
+      > .PaidMediaOverlay {
         max-width: calc(100% + var(--message-media-breakout-left) + var(--message-media-breakout-right));
         margin-right: calc(var(--message-media-breakout-right) * -1);
         margin-left: calc(var(--message-media-breakout-left) * -1);
@@ -737,34 +747,50 @@
   }
 
   &.text .media-inner {
-    margin-top: -0.3125rem;
+    margin-top: calc(var(--lc-bubble-pad-top, 0.4375rem) * -1);
+  }
+
+  .PaidMediaOverlay {
+    > .media-inner,
+    > .Album {
+      width: 100%;
+      margin: 0 !important;
+    }
   }
 
   &.text.is-inverted-media .media-inner,
-  &.text.is-inverted-media .Album {
+  &.text.is-inverted-media .Album,
+  &.text.is-inverted-media > .content-inner > .PaidMediaOverlay {
     margin-top: 0.3125rem;
   }
 
-  &.has-solid-background.is-inverted-media.no-footer .media-inner,
-  &.has-solid-background.is-inverted-media.no-footer .Album {
-    margin-bottom: -0.375rem;
-
-    body.is-ios .Message.own & {
-      margin-bottom: -0.4375rem;
-    }
+  &.has-solid-background.is-inverted-media.no-footer > .content-inner > .media-inner,
+  &.has-solid-background.is-inverted-media.no-footer > .content-inner > .Album,
+  &.has-solid-background.is-inverted-media.no-footer > .content-inner > .PaidMediaOverlay {
+    margin-bottom: calc(var(--lc-bubble-pad-bottom, 0.4375rem) * -1);
   }
 
   &.has-subheader .media-inner,
   &.has-subheader .Album,
+  &.has-subheader > .content-inner > .PaidMediaOverlay,
   &.force-sender-name .Album,
+  &.force-sender-name > .content-inner > .PaidMediaOverlay,
   &.is-forwarded:not(.is-inverted-media) .media-inner,
   &.is-forwarded:not(.is-inverted-media) .Album,
-  .message-title ~ .media-inner {
+  &.is-forwarded:not(.is-inverted-media) > .content-inner > .PaidMediaOverlay,
+  .message-title ~ .media-inner,
+  .message-title ~ .Album,
+  .message-title ~ .PaidMediaOverlay {
     margin-top: 0.25rem;
-    margin-bottom: -0.375rem;
+    margin-bottom: calc(var(--lc-bubble-pad-bottom, 0.4375rem) * -1);
+  }
 
-    body.is-ios .Message.own & {
-      margin-bottom: -0.4375rem;
+  &.has-solid-background:not(.text):has(> .CommentButton),
+  &.has-solid-background.is-inverted-media:has(> .CommentButton) {
+    .media-inner:not(.file-preview),
+    .Album,
+    > .content-inner > .PaidMediaOverlay {
+      margin-bottom: -0.375rem;
     }
   }
 
@@ -777,9 +803,35 @@
   }
 }
 
+.message-content.media:not(.web-page):not(.custom-shape):not(.has-subheader):not(.is-forwarded):not(
+  .force-sender-name
+):not(.is-via-bot):not(.is-inverted-media):not(.poll):has(
+  > .content-inner > :is(.media-inner, .Album, .PaidMediaOverlay):first-child
+) {
+  padding-top: 0;
+
+  > .content-inner > :is(.media-inner, .Album, .PaidMediaOverlay):first-child {
+    overflow: hidden;
+    margin-top: 0;
+    border-top-left-radius: var(--border-top-left-radius);
+    border-top-right-radius: var(--border-top-right-radius);
+
+    > .media-inner,
+    > .Album,
+    img.full-media,
+    video.full-media,
+    canvas.thumbnail,
+    .media-spoiler {
+      border-top-left-radius: var(--border-top-left-radius);
+      border-top-right-radius: var(--border-top-right-radius);
+    }
+  }
+}
+
 .has-adaptive-width {
   // Media fills the width established by intrinsic siblings such as one-line titles
-  > .content-inner > .media-inner {
+  > .content-inner > .media-inner,
+  > .content-inner > .PaidMediaOverlay {
     width:
       calc(
         100% + var(--message-media-breakout-left, 0rem) + var(--message-media-breakout-right, 0rem)

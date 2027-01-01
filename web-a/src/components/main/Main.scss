@@ -105,7 +105,7 @@ $shown-slide: ":is(.Transition_slide-active, .Transition_slide-to)";
 
   @include mixins.glass-surface(var(--left-column-surface-color), $tint: var(--left-column-glass-tint));
 
-  corner-shape: squircle;
+  corner-shape: round;
 
   &::before {
     @include mixins.with-glass {

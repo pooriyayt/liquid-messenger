@@ -280,13 +280,20 @@
 
     --vh: 1vh;
 
-    --border-radius-button: 1.75rem;
-    --border-radius-button-tiny: 1.125rem;
-    --border-radius-modal: 2rem;
-    --border-radius-menu: 1rem;
-    --border-radius-list-item: 1rem;
-    --border-radius-island: 1.5rem;
-    --border-radius-pane: 1.5rem;
+    // Unified Apple HIG concentric border-radius scale (outer = inner + padding)
+    --lc-radius-panel: 1.5rem;
+    --lc-radius-card: 1.125rem;
+    --lc-radius-control: 0.875rem;
+    --lc-radius-chip: 0.625rem;
+    --lc-radius-pill: 9999px;
+
+    --border-radius-button: var(--lc-radius-pill);
+    --border-radius-button-tiny: var(--lc-radius-control);
+    --border-radius-modal: var(--lc-radius-panel);
+    --border-radius-menu: var(--lc-radius-panel);
+    --border-radius-list-item: var(--lc-radius-control);
+    --border-radius-island: var(--lc-radius-panel);
+    --border-radius-pane: var(--lc-radius-panel);
     --shadow-island: 0 1px 4px 0 #0000000D;
     --shadow-pane: 0 1px 5px -1px rgba(0, 0, 0, 0.21);
     --shadow-footer: 0 1px 8px 1px rgba(0, 0, 0, 0.12);
@@ -304,11 +311,11 @@
     @include mixins.glass-light-shadows;
 
     --shadow-glass: 0 0.25rem 1.25rem -0.25rem rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.03);
-    --border-radius-default: 1rem;
-    --border-radius-default-small: 0.625rem;
+    --border-radius-default: var(--lc-radius-control);
+    --border-radius-default-small: var(--lc-radius-chip);
     --border-radius-default-tiny: 0.375rem;
-    --border-radius-messages: 0.9375rem;
-    --border-radius-messages-small: 0.375rem;
+    --border-radius-messages: var(--lc-radius-card);
+    --border-radius-messages-small: var(--lc-radius-chip);
     --border-radius-forum-avatar: 33.3333%;
     --messages-container-width: 47.5rem;
     --right-column-width: 26.5rem;
@@ -455,6 +462,21 @@
 
         @include mixins.glass-light-shadows;
       }
+    }
+
+    @media (prefers-reduced-transparency: reduce) {
+      --glass-tint: 100%;
+      --glass-filter: none;
+      --glass-light-strength: 0%;
+      --color-badge-muted: var(--color-gray);
+      --color-interactive-element-rest: var(--color-chat-hover);
+
+      @include mixins.glass-light-shadows;
+    }
+
+    @media (prefers-contrast: more) {
+      --color-glass-rim: rgba(255, 255, 255, 0.45);
+      --shadow-glass: 0 0.25rem 1.25rem -0.25rem rgba(0, 0, 0, 0.24), 0 0 0 1px var(--color-borders);
     }
 
     @media (min-width: 1276px) and (max-width: 1920px) {

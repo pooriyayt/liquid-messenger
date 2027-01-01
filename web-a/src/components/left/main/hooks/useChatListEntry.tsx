@@ -176,7 +176,7 @@ export default function useChatListEntry({
       <p className="last-message" dir={lang.isRtl ? 'auto' : 'ltr'}>
         {senderName && (
           <>
-            <span className="sender-name">{renderText(senderName)}</span>
+            <span className="sender-name" dir="auto">{renderText(senderName)}</span>
             <span className="colon">:</span>
           </>
         )}

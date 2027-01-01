@@ -1,50 +1,45 @@
 @use "../../../styles/mixins";
 
 .root {
-  overflow: hidden;
   flex-shrink: 0;
 
-  width: 2.5rem;
-  height: 2.5rem;
+  width: max-content;
+  height: auto;
+  min-height: 2.25rem;
   border-radius: 1.25rem;
 
   background-color: transparent;
 
-  /* stylelint-disable plugin/no-low-performance-animation-properties */
-  transition:
-    width var(--select-transition),
-    height var(--select-transition),
-    background-color var(--select-transition);
-  /* stylelint-enable plugin/no-low-performance-animation-properties */
+  transition: background-color var(--select-transition);
+
+  @media (max-width: 600px) {
+    min-height: 2.75rem;
+    border-radius: 1.375rem;
+  }
 }
 
 .expanded {
-  width: 10rem;
-  height: 1.875rem;
+  width: max-content;
+  height: auto;
+  min-height: 2.25rem;
+  padding-inline: 0.125rem;
+
   background-color: var(--color-interactive-element-hover);
 
   @include mixins.without-glass {
     background-color: var(--color-chat-hover);
   }
+
+  @media (max-width: 600px) {
+    min-height: 2.75rem;
+  }
 }
 
 .strip {
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior: contain;
   display: flex;
   align-items: center;
-
-  width: 10rem;
+  width: max-content;
   height: 100%;
-}
-
-.root:not(.expanded) .strip {
-  pointer-events: none;
-}
-
-.root:not(.expanded) .firstCategory {
-  pointer-events: auto;
 }
 
 .categoryButton {
@@ -58,4 +53,8 @@
 
 .expanded .categoryButton {
   transform: scale(0.8);
+
+  @media (max-width: 600px) {
+    transform: none;
+  }
 }

@@ -35,7 +35,18 @@ function lcFetchMeta($url, $image = false, $depth = 0) {
     $status=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
     $redirect=curl_getinfo($ch,CURLINFO_REDIRECT_URL);
     $type=strtolower((string)curl_getinfo($ch,CURLINFO_CONTENT_TYPE));
-    if ($status>=300 && $status<400 && $redirect) return lcFetchMeta($redirect,$image,$depth+1);
+    if ($status>=300 && $status<400 && $redirect) {
+        if (str_starts_with($redirect, '//')) {
+            $redirect = $scheme . ':' . $redirect;
+        } elseif (str_starts_with($redirect, '/')) {
+            $redirect = $scheme . '://' . $host . $redirect;
+        } elseif (!parse_url($redirect, PHP_URL_SCHEME)) {
+            $base = $p['path'] ?? '/';
+            $dir = strrpos($base, '/') !== false ? substr($base, 0, strrpos($base, '/') + 1) : '/';
+            $redirect = $scheme . '://' . $host . $dir . $redirect;
+        }
+        return lcFetchMeta($redirect,$image,$depth+1);
+    }
     if ($status!==200 || (!$ok && strlen($body)<$limit)) return null;
     if ($image) {
         $info=@getimagesizefromstring($body);

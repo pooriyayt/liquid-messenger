@@ -17,9 +17,9 @@ button, a, [role="button"] {
   }
 }
 
-/* Search & sidebar breathing room so chats/contacts never crowd search bar */
+/* Search & sidebar breathing room — tight, balanced Apple spacing */
 .LeftMainHeader {
-  padding-bottom: 0.5rem;
+  padding-bottom: 0.125rem;
   gap: 0.375rem;
 }
 
@@ -28,7 +28,7 @@ button, a, [role="button"] {
 }
 
 .LeftMain .chat-list {
-  padding-top: 0.5rem;
+  padding-top: 0.125rem;
 }
 
 /* Close chat button inside desktop header */
@@ -319,11 +319,23 @@ button, a, [role="button"] {
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
+/* Unified Apple HIG focus-visible & reduced-motion polish */
+.lc-stories button:focus-visible,
+.lc-sources button:focus-visible,
+.lc-wall-edit button:focus-visible,
+.lc-story-modal button:focus-visible,
+.lc-wall-invite button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   .lc-big-emoji,
   .lc-anim-kiss::after,
-  .lc-anim-party::after {
+  .lc-anim-party::after,
+  .lc-story-frame i,
+  .lc-loader b {
     animation: none !important;
   }
 }
@@ -377,7 +389,7 @@ button, a, [role="button"] {
   padding: .5rem;
   button {
     display: flex; align-items: center; gap: .75rem; width: 100%; padding: .65rem;
-    color: inherit; text-align: start; background: transparent; border-radius: .9rem;
+    color: inherit; text-align: start; background: transparent; border-radius: var(--lc-radius-control);
     &:hover { background: var(--color-background-secondary); }
   }
   span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -394,35 +406,108 @@ button, a, [role="button"] {
 .lc-auth-loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--color-background); }
 @keyframes lc-story-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .lc-stories {
-  display: flex; gap: .45rem; padding: .3rem .85rem .55rem; overflow-x: auto; flex-shrink: 0;
+  display: flex; gap: .5rem; padding: .125rem .875rem .25rem; overflow-x: auto; flex-shrink: 0;
   scrollbar-width: none;
-  button { border: 0; padding: 0; cursor: pointer; display: grid; justify-items: center; gap: .2rem; min-width: 4.25rem; color: inherit; font-size: .74rem; background: none; }
+  button { border: 0; padding: 0; cursor: pointer; display: grid; justify-items: center; gap: .2rem; min-width: 3.75rem; color: inherit; font-size: .72rem; background: none; }
   span { max-width: 4.2rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  b { display: grid; place-items: center; width: 3rem; height: 3rem; border: 2px solid var(--color-primary); border-radius: 50%; background: var(--color-background-secondary); font-size: 1.4rem; color: var(--color-primary); }
+  b { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid color-mix(in srgb, var(--color-primary) 75%, transparent); border-radius: 50%; background: var(--color-background-secondary); font-size: 1.25rem; font-weight: 400; color: var(--color-primary); }
   .seen b { border-color: var(--color-borders); }
 }
 .lc-story-modal {
   button { border: 0; cursor: pointer; }
   .lc-story-frame {
     color: white;
-    i { position: absolute; inset: .6rem .75rem auto; height: 3px; background: white; z-index: 1; transform-origin: left; animation: lc-story-progress 8s linear both; border-radius: 4px; }
-    display: grid; place-items: center; position: relative; height: min(60dvh, 36rem); background: black; overflow: hidden; border-radius: 1rem;
+    i { position: absolute; inset: .6rem .75rem auto; height: 3px; background: white; z-index: 1; transform-origin: left; animation: lc-story-progress 8s linear both; border-radius: var(--lc-radius-pill); }
+    display: grid; place-items: center; position: relative; height: min(60dvh, 36rem); background: black; overflow: hidden; border-radius: var(--lc-radius-card);
     img, video { position: absolute; width: 100%; height: 100%; object-fit: contain; }
     button { position: absolute; left: .5rem; width: 2.4rem; height: 2.4rem; font-size: 1.45rem; color: white; background: #0007; border-radius: 50%; }
     button + button { left: auto; right: .5rem; }
   }
   p { margin: .65rem 0; text-align: center; overflow-wrap: anywhere; }
-  input, .lc-story-action { display: block; width: 100%; color: inherit; background: var(--color-background-secondary); padding: .8rem; border: none; border-radius: .8rem; margin-top: .65rem; }
+  input, .lc-story-action { display: block; width: 100%; color: inherit; background: var(--color-background-secondary); padding: .8rem; border: none; border-radius: var(--lc-radius-control); margin-top: .65rem; }
   .lc-story-action { background: var(--color-primary); color: white; }
 }
 
 .lc-wall { position:absolute; inset:-6%; background:center/cover no-repeat; pointer-events:none; z-index:3; }
-.lc-wall-edit { padding:1rem; > div { position:relative; height:13rem; overflow:hidden; border-radius:1rem; margin-bottom:1rem; } input { max-width:100%; } button { padding:.8rem; color:var(--color-primary); } }
+.lc-wall-edit { padding:1rem; > div { position:relative; height:13rem; overflow:hidden; border-radius:var(--lc-radius-card); margin-bottom:1rem; } input { max-width:100%; } button { padding:.8rem; color:var(--color-primary); } }
 .lc-slider { display:block; padding:1rem; input { display:block; width:100%; margin-top:.75rem; accent-color:var(--color-primary); } }
 
-.lc-link-card { display:block; width:min(19rem,55vw); margin:.35rem 0; border-inline-start:3px solid currentColor; padding:.6rem; color:inherit!important; background:#80808021; border-radius:.5rem; overflow-wrap:anywhere; font-size:.9rem; text-decoration:none!important;
-  b,strong { display:block; margin-bottom:.2rem; } strong { font-size:.8rem; opacity:.8; }
-  img { display:block; width:100%; max-height:13rem; object-fit:cover; margin-top:.5rem; border-radius:.45rem; }
+.lc-link-card-wrap {
+  display: block;
+  width: 100%;
+  clear: both;
+  margin-top: 0.4375rem;
+  margin-bottom: 0.25rem;
+}
+
+.lc-link-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  padding-block: 0.5rem;
+  padding-inline: 0.875rem 0.625rem;
+  color: inherit !important;
+  background: #80808021;
+  border-start-start-radius: 0.25rem;
+  border-start-end-radius: var(--lc-radius-chip);
+  border-end-start-radius: 0.25rem;
+  border-end-end-radius: var(--lc-radius-chip);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  text-align: start;
+  text-decoration: none !important;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: currentColor;
+  }
+
+  b,
+  strong {
+    display: block;
+    margin-bottom: 0.2rem;
+  }
+
+  strong {
+    font-size: 0.8rem;
+    opacity: 0.8;
+    unicode-bidi: isolate;
+    text-align: start;
+  }
+
+  b,
+  span {
+    unicode-bidi: plaintext;
+    text-align: start;
+  }
+
+  span {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  img {
+    display: block;
+    width: 100%;
+    max-height: 13rem;
+    object-fit: cover;
+    margin-top: 0.5rem;
+    border-radius: var(--lc-radius-chip);
+  }
 }
 
 .lc-engine { padding: 1.1rem; }
@@ -438,7 +523,7 @@ button, a, [role="button"] {
 
 .lc-brand-note { padding:1.4rem 1rem 2.5rem; color:var(--color-text-secondary); text-align:center; font-size:.84rem; line-height:1.65 }
 .lc-wall-edit, .lc-story-modal, .lc-story-dialog {
-  button { border:0; cursor:pointer; background:transparent; font:inherit; font-weight:500; border-radius:.9rem; color:var(--color-primary); padding:.8rem 1rem; }
+  button { border:0; cursor:pointer; background:transparent; font:inherit; font-weight:500; border-radius:var(--lc-radius-control); color:var(--color-primary); padding:.8rem 1rem; }
   button:hover { background:var(--color-background-secondary); }
   button:disabled { opacity:.5; cursor:default; }
   .icon { font-size:1.35rem; vertical-align:middle; }
@@ -452,8 +537,15 @@ button, a, [role="button"] {
 }
 .lc-wall-edit button.lc-wall-save, .lc-story-modal button.lc-story-action { background:var(--color-primary); color:white; min-height:3rem; transition:opacity .2s; }
 .lc-story-modal {
-  .modal-dialog { width:min(27rem,96vw); }
-  .modal-content { padding:.5rem 1rem 1rem; }
+  .modal-dialog {
+    width:min(27rem,96vw);
+    border-radius:var(--lc-radius-panel);
+    background:color-mix(in srgb, var(--color-background) 82%, transparent);
+    backdrop-filter:blur(24px) saturate(160%);
+    -webkit-backdrop-filter:blur(24px) saturate(160%);
+    box-shadow:0 24px 64px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  }
+  .modal-content { padding:.5rem 1rem 1rem; overscroll-behavior:contain; }
   .lc-story-frame { height:min(54dvh,35rem); background:radial-gradient(ellipse at top,#252238,#09090c); }
   .lc-story-frame button { padding:0; color:white; z-index:2; }
   .lc-story-frame button.lc-retry { left:auto; width:auto; padding:0 1.2rem; font-size:1rem; background:var(--color-primary); }
@@ -462,13 +554,13 @@ button, a, [role="button"] {
   .lc-story-tools { display:flex; justify-content:space-between; align-items:center; margin-top:.5rem; }
   .lc-story-tools button:last-child { color:var(--color-error); }
   .lc-story-tools .icon { margin-inline-end:.35rem; }
-  .lc-meter { height:4px; background:#8884; border-radius:1rem; overflow:hidden; div { height:100%; background:var(--color-primary); transition:width .18s; } }
+  .lc-meter { height:4px; background:#8884; border-radius:var(--lc-radius-pill); overflow:hidden; div { height:100%; background:var(--color-primary); transition:width .18s; } }
   .lc-loader { display:grid; place-items:center; gap:.7rem; font-size:.8rem; }
   .lc-loader b { width:2.4rem; height:2.4rem; border-radius:50%; border:3px solid #fff3; border-top-color:white; animation:lc-loading .8s linear infinite; }
 }
 @keyframes lc-loading { to { transform:rotate(360deg) } }
 .lc-story-dialog { text-align:end; padding:1rem; p { text-align:start; } .lc-danger { color:var(--color-error); } }
-.lc-viewers { max-height:55dvh; padding:1rem; overflow:auto; div { display:flex; align-items:center; gap:.8rem; padding:.45rem; } b { background:var(--color-primary); color:white; border-radius:50%; width:2.6rem; line-height:2.6rem; text-align:center; } }
+.lc-viewers { max-height:55dvh; padding:1rem; overflow:auto; overscroll-behavior:contain; div { display:flex; align-items:center; gap:.8rem; padding:.45rem; } b { background:var(--color-primary); color:white; border-radius:50%; width:2.6rem; line-height:2.6rem; text-align:center; } }
 
 .Message .Reactions:not(.is-outside):not(.is-service) {
   direction: ltr;
@@ -500,11 +592,18 @@ button, a, [role="button"] {
   body.has-symbol-menu-shift .NoMessages { visibility: hidden; }
 }
 
-.lc-wall-dialog .modal-dialog { width: min(25rem, 94vw); border-radius: 1.375rem; }
-.lc-wall-dialog .modal-content { padding: 0 .875rem .875rem; }
+.lc-wall-dialog .modal-dialog {
+  width: min(25rem, 94vw);
+  border-radius: var(--lc-radius-panel);
+  background: color-mix(in srgb, var(--color-background) 82%, transparent);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.lc-wall-dialog .modal-content { padding: 0 .875rem .875rem; overscroll-behavior: contain; }
 .lc-wall-dialog .lc-wall-edit {
   padding: 0; gap: .5rem;
-  > div { height: clamp(6rem, 30dvh, 14rem); margin: 0; border-radius: 1rem; }
+  > div { height: clamp(6rem, 30dvh, 14rem); margin: 0; border-radius: var(--lc-radius-card); }
   .lc-upload { min-height: 2.75rem; padding: .625rem; margin: 0; background: transparent; }
   .lc-blur-control { display: block; padding: .875rem .5rem .25rem; margin: 0; font-size: .9375rem; }
   .lc-blur-control span { display: flex; justify-content: space-between; align-items: center; }
@@ -517,11 +616,9 @@ button, a, [role="button"] {
     &:disabled { opacity: .4; cursor: default; }
     &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
   }
-  button.lc-wall-save { border-radius: .875rem; min-height: 2.875rem; }
+  button.lc-wall-save { border-radius: var(--lc-radius-control); min-height: 2.875rem; }
   button:last-child { font-size: .875rem; margin: 0; }
 }
-.lc-link-card { max-width: 100%; white-space: normal; }
-.lc-link-card span { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-height: 480px) {
   #MiddleColumn .NoMessages .wrapper { padding: .5rem .875rem; }
   #MiddleColumn .NoMessages .no-messages-icon { font-size: 2rem; line-height: 1; margin: 0 auto .375rem; }
@@ -543,11 +640,154 @@ button, a, [role="button"] {
 #MiddleColumn .lc-wall-invite {
   position: absolute; top: calc(4.5rem + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
   z-index: 8; display: flex; align-items: center; width: min(26rem, 94%);
-  padding: .25rem; border-radius: 1.25rem; background: var(--color-background);
-  box-shadow: 0 2px 14px #0002;
+  padding: .25rem; border-radius: var(--lc-radius-panel);
+  background: color-mix(in srgb, var(--color-background) 78%, transparent);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.25);
   button { display: flex; align-items: center; gap: .5rem; border: none; color: var(--color-primary);
     background: transparent; padding: .5rem; cursor: pointer; font-size: 1.25rem; }
   button:first-child { flex: 1; min-width: 0; font-size: .875rem; text-align: start; }
   span { flex: 1; color: var(--color-text); overflow-wrap: anywhere; display: -webkit-box;
     -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
+
+/* Unified Apple HIG Liquid Glass Panels, Menus, Modals & Concentric Hover Radii */
+#LeftColumn,
+#RightColumn,
+.Menu .bubble,
+.Modal .modal-dialog,
+.Menu.SymbolMenu .bubble,
+.MessageContextMenu .bubble,
+.Notification,
+.ListItem .ListItem-button,
+.Chat .ListItem-button {
+  corner-shape: round !important;
+}
+
+#LeftColumn,
+#RightColumn {
+  border-radius: var(--lc-radius-panel) !important;
+}
+
+.Menu .bubble,
+.Modal .modal-dialog,
+.Menu.SymbolMenu .bubble {
+  border-radius: var(--lc-radius-panel) !important;
+  background: color-mix(in srgb, var(--color-background) 80%, transparent) !important;
+  backdrop-filter: blur(24px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(160%) !important;
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 0 0 1px rgba(255, 255, 255, 0.12) !important;
+}
+
+/* Concentric menu padding & hover geometry: outer 24px - padding 6px = inner 18px */
+.Menu:not(.SymbolMenu) .bubble {
+  padding: 0.375rem !important;
+  max-height: calc(100dvh - 2rem);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.Menu:not(.SymbolMenu) .bubble .MenuItem {
+  margin: 0.125rem 0 !important;
+  border-radius: calc(var(--lc-radius-panel) - 0.375rem) !important;
+  overflow: hidden;
+  transition: background-color 140ms ease, transform 120ms ease;
+}
+
+.Menu:not(.SymbolMenu) .bubble .MenuItem:first-child {
+  margin-top: 0 !important;
+}
+
+.Menu:not(.SymbolMenu) .bubble .MenuItem:last-child {
+  margin-bottom: 0 !important;
+}
+
+.Menu:not(.SymbolMenu) .bubble .MenuItem button,
+.Menu:not(.SymbolMenu) .bubble .MenuItem a,
+.Menu:not(.SymbolMenu) .bubble .MenuItem .menu-item-content {
+  border-radius: inherit !important;
+}
+
+.Menu:not(.SymbolMenu) .bubble .MenuItem:hover:not(.disabled),
+.Menu:not(.SymbolMenu) .bubble .MenuItem:focus-visible:not(.disabled) {
+  background-color: var(--color-interactive-element-hover) !important;
+}
+
+.Menu:not(.SymbolMenu) .bubble .MenuItem:active:not(.disabled) {
+  background-color: var(--color-interactive-element-active) !important;
+}
+
+/* Concentric chat list rows inside 24px #LeftColumn with 8px inset = 16px */
+.LeftMain .Chat .ListItem-button,
+#LeftColumn .ListItem .ListItem-button {
+  border-radius: calc(var(--lc-radius-panel) - 0.5rem) !important;
+}
+
+.Menu.SymbolMenu .bubble {
+  bottom: calc(100% + 0.75rem) !important;
+  overflow: hidden !important;
+}
+
+/* Ensure top media fills the bubble container flush edge-to-edge even if metadata aspect ratio differs */
+.message-content.media:not(.web-page):not(.custom-shape):not(.has-subheader):not(.is-forwarded):not(
+  .force-sender-name
+):not(.is-via-bot):not(.is-inverted-media):not(.poll) > .content-inner > .media-inner:first-child > :is(img, video).full-media {
+  object-fit: cover !important;
+}
+
+/* Fix excessive empty vertical space in Settings profile header */
+#Settings .ProfileInfo {
+  height: auto !important;
+  min-height: 11.5rem !important;
+  padding-block: 1.25rem 0.75rem !important;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .lc-story-modal .modal-dialog,
+  .lc-wall-dialog .modal-dialog,
+  #MiddleColumn .lc-wall-invite,
+  .Menu .bubble,
+  .Modal .modal-dialog,
+  .Menu.SymbolMenu .bubble {
+    background: var(--color-background) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .lc-story-modal .modal-dialog,
+  .lc-wall-dialog .modal-dialog,
+  #MiddleColumn .lc-wall-invite,
+  .Menu .bubble,
+  .Modal .modal-dialog,
+  .Menu.SymbolMenu .bubble {
+    background: var(--color-background) !important;
+  }
+}
+
+/* Keep sticky date pill cleanly rounded and out of the way when idle */
+.MessageList .sticky-date .sticky-date-text {
+  border-radius: var(--lc-radius-pill);
+  margin-bottom: 0.5rem;
+}
+
+body:not(.is-scrolling-messages) .MessageList .sticky-date.stuck {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Comfortable >= 44px touch targets on mobile */
+@media (max-width: 600px) {
+  .MiddleHeader .Button.tiny,
+  .MiddleHeader .Button.smaller,
+  .Composer .Button.tiny,
+  .Composer .Button.smaller {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
 }

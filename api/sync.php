@@ -19,6 +19,7 @@ switch ($action) {
         header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
         if (!Auth::isLoggedIn()) {
+            http_response_code(401);
             echo json_encode(['success' => false, 'message' => 'User not authenticated']);
             exit;
         }
@@ -26,13 +27,41 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) ($currentUser['user_id'] ?? 0);
         if (!$userId) {
+            http_response_code(401);
             echo json_encode(['success' => false, 'message' => 'User not authenticated']);
             exit;
         }
 
-        cleanupExpiredMessages($conn, 200);
+        // Release PHP session lock immediately so concurrent requests/tabs do not block.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+
         lc_dispatch_scheduled_messages($conn, 25);
-        $conn->query("DELETE FROM chat_activity WHERE expires_at < NOW()");
+
+        // Serialize cleanup per installation. Read and update the stamp under one lock.
+        $stamp = @fopen(__DIR__ . '/../storage/sync-cleanup.stamp', 'c+');
+        if (!$stamp || flock($stamp, LOCK_EX | LOCK_NB)) {
+            try {
+                $now = time();
+                $last = $stamp ? (int)stream_get_contents($stamp) : 0;
+                if ($last > $now || $now - $last >= 20) {
+                    cleanupExpiredMessages($conn, 200);
+                    $conn->query("DELETE FROM chat_activity WHERE expires_at < NOW()");
+                    if ($stamp) {
+                        rewind($stamp);
+                        ftruncate($stamp, 0);
+                        fwrite($stamp, (string)$now);
+                    }
+                }
+            } finally {
+                if ($stamp) {
+                    fclose($stamp);
+                }
+            }
+        } else {
+            fclose($stamp);
+        }
 
         $presenceParam = isset($_GET['presence']) ? strtolower(trim((string) $_GET['presence'])) : '';
         if ($presenceParam === 'online') {

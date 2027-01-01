@@ -1575,6 +1575,20 @@ function lc_dispatch_scheduled_messages($conn, $limit = 20) {
     if (!$conn || !($conn instanceof mysqli)) {
         return 0;
     }
+    // Sync and the API router can poll concurrently, even in one browser.
+    $lock = "CONCAT('lc_dispatch_', MD5(DATABASE()))";
+    $result = $conn->query("SELECT GET_LOCK($lock, 0)");
+    if (!$result || (int)$result->fetch_row()[0] !== 1) {
+        return 0;
+    }
+    try {
+        return lc_dispatch_due_messages($conn, $limit);
+    } finally {
+        $conn->query("SELECT RELEASE_LOCK($lock)");
+    }
+}
+
+function lc_dispatch_due_messages($conn, $limit) {
     $limit = max(1, (int) $limit);
     $nowUtc = gmdate('Y-m-d H:i:s');
     $nowLocal = date('Y-m-d H:i:s');
