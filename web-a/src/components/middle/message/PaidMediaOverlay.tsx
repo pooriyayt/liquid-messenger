@@ -4,6 +4,7 @@ import { getActions } from '../../../global';
 import type { ApiPaidMedia } from '../../../api/types';
 
 import { STARS_ICON_PLACEHOLDER } from '../../../config';
+import buildClassName from '../../../util/buildClassName';
 import { formatStarsAsIcon } from '../../../util/localization/format';
 import stopEvent from '../../../util/stopEvent';
 
@@ -56,7 +57,7 @@ const PaidMediaOverlay = ({
 
   return (
     <div
-      className={styles.root}
+      className={buildClassName('PaidMediaOverlay', styles.root)}
       onClick={isClickable ? handleClick : undefined}
     >
       {children}

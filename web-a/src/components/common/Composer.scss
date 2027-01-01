@@ -425,7 +425,7 @@
       --rich-input-footer-offset: calc(0.5rem + var(--composer-bottom-gap-mobile));
 
       .message-input-wrapper {
-        --action-button-size: 2rem;
+        --action-button-size: 2.75rem;
       }
     }
   }
@@ -857,13 +857,18 @@
     }
 
     @media (max-width: 600px) {
-      gap: 0;
-      justify-content: space-around;
-      padding-inline: 0;
+      scrollbar-width: none;
+
+      overflow-x: auto;
+      gap: 0.125rem;
+      justify-content: flex-start;
+
+      padding-inline: 0.25rem;
 
       .Button {
-        width: 2rem;
-        height: 2rem;
+        flex-shrink: 0;
+        width: 2.75rem;
+        height: 2.75rem;
         font-size: var(--composer-icon-size);
       }
     }
@@ -930,6 +935,10 @@
         &:hover {
           background-color: var(--color-primary-shade) !important;
         }
+      }
+
+      @media (max-width: 600px) {
+        --height: 2.75rem;
       }
     }
 

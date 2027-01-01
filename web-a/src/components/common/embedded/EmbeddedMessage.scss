@@ -12,6 +12,10 @@
   display: flex;
   align-items: center;
 
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   margin-bottom: 0.0625rem;
   padding-block: 0.1875rem;
   border-radius: var(--border-radius-messages-small);
@@ -101,6 +105,16 @@
     .embedded-text-wrapper {
       text-indent: 2.375rem;
     }
+
+    &:dir(ltr) .embedded-text-wrapper:dir(rtl) {
+      padding-left: 2.375rem;
+      text-indent: 0;
+    }
+
+    &:dir(rtl) .embedded-text-wrapper:dir(ltr) {
+      padding-right: 2.375rem;
+      text-indent: 0;
+    }
   }
 
   .message-title {
@@ -140,13 +154,19 @@
   .message-text {
     overflow: hidden;
     display: flex;
+    flex: 1;
     flex-direction: column-reverse;
 
+    min-width: 0;
+
     .message-title {
+      unicode-bidi: plaintext;
       display: flex;
       flex: 1;
       flex-wrap: nowrap;
       align-items: center;
+
+      text-align: start;
     }
 
     .message-title, .embedded-sender, .embedded-sender-chat,
@@ -169,11 +189,13 @@
     }
 
     .embedded-text-wrapper {
+      unicode-bidi: plaintext;
       overflow: hidden;
 
       height: 1.125rem;
       margin-bottom: 0;
 
+      text-align: start;
       text-overflow: ellipsis;
       white-space: nowrap;
 
@@ -248,7 +270,10 @@
   }
 
   &.inside-input {
-    flex-grow: 1;
+    flex: 1 1 0%;
+
+    width: auto;
+    min-width: 0;
     margin: 0;
     padding-block: 0.125rem;
     border-radius: var(--composer-embed-radius);

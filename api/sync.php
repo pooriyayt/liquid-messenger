@@ -19,6 +19,7 @@ switch ($action) {
         header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
         if (!Auth::isLoggedIn()) {
+            http_response_code(401);
             echo json_encode(['success' => false, 'message' => 'User not authenticated']);
             exit;
         }
@@ -26,13 +27,26 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = (int) ($currentUser['user_id'] ?? 0);
         if (!$userId) {
+            http_response_code(401);
             echo json_encode(['success' => false, 'message' => 'User not authenticated']);
             exit;
         }
 
-        cleanupExpiredMessages($conn, 200);
-        lc_dispatch_scheduled_messages($conn, 25);
-        $conn->query("DELETE FROM chat_activity WHERE expires_at < NOW()");
+        // Release PHP session lock immediately so concurrent requests/tabs do not block.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+
+        // Throttle housekeeping writes to at most once every 20 seconds globally.
+        $lcStampFile = sys_get_temp_dir() . '/lc_sync_housekeeping.stamp';
+        $lcNow = time();
+        $lcLastRun = @is_file($lcStampFile) ? (int) @file_get_contents($lcStampFile) : 0;
+        if (($lcNow - $lcLastRun) >= 20) {
+            @file_put_contents($lcStampFile, (string) $lcNow, LOCK_EX);
+            cleanupExpiredMessages($conn, 200);
+            lc_dispatch_scheduled_messages($conn, 25);
+            $conn->query("DELETE FROM chat_activity WHERE expires_at < NOW()");
+        }
 
         $presenceParam = isset($_GET['presence']) ? strtolower(trim((string) $_GET['presence'])) : '';
         if ($presenceParam === 'online') {

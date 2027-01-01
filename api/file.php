@@ -85,12 +85,13 @@ if (!$isPublicAvatar) {
         if ($conn && $conn instanceof mysqli) {
             $avatarStmt = $conn->prepare("SELECT 1 FROM users WHERE profile_pic LIKE ? LIMIT 1");
             if ($avatarStmt) {
-                $avLike = '%' . $conn->real_escape_string($fileName) . '%';
+                $avLike = '%' . addcslashes($fileName, '%_\\') . '%';
                 $avatarStmt->bind_param("s", $avLike);
                 $avatarStmt->execute();
                 if ($avatarStmt->get_result()->num_rows > 0) {
                     $isUserAvatar = true;
                 }
+                $avatarStmt->close();
             }
         }
 
@@ -113,17 +114,17 @@ if (!$isPublicAvatar) {
             }
         }
 
-        // If not a user avatar or profile music track, enforce strict message/chat permission checks
+        // If not a user avatar or profile music track, enforce strict fail-closed message/story/token permission checks
         if (!$isUserAvatar && !$isProfileMusic && $conn && $conn instanceof mysqli) {
-            $likePattern = '%' . $conn->real_escape_string($fileName) . '%';
+            $likePattern = '%' . addcslashes($fileName, '%_\\') . '%';
+            $hasAccess = $hasValidToken;
             $stmt = $conn->prepare("SELECT message_id, sender_id, receiver_id, group_id, channel_id FROM messages WHERE file_url LIKE ?");
             if ($stmt) {
                 $stmt->bind_param("s", $likePattern);
                 $stmt->execute();
                 $msgResult = $stmt->get_result();
 
-                if ($msgResult->num_rows > 0) {
-                    $hasAccess = false;
+                if (!$hasAccess && $msgResult->num_rows > 0) {
                     while ($m = $msgResult->fetch_assoc()) {
                         $senderId = (int)$m['sender_id'];
                         $receiverId = $m['receiver_id'] !== null ? (int)$m['receiver_id'] : null;
@@ -140,7 +141,9 @@ if (!$isPublicAvatar) {
                             if ($checkGroup) {
                                 $checkGroup->bind_param("ii", $groupId, $userId);
                                 $checkGroup->execute();
-                                if ($checkGroup->get_result()->num_rows > 0) {
+                                $foundGroup = $checkGroup->get_result()->num_rows > 0;
+                                $checkGroup->close();
+                                if ($foundGroup) {
                                     $hasAccess = true;
                                     break;
                                 }
@@ -152,20 +155,43 @@ if (!$isPublicAvatar) {
                             if ($checkChan) {
                                 $checkChan->bind_param("iii", $channelId, $channelId, $userId);
                                 $checkChan->execute();
-                                if ($checkChan->get_result()->num_rows > 0) {
+                                $foundChan = $checkChan->get_result()->num_rows > 0;
+                                $checkChan->close();
+                                if ($foundChan) {
                                     $hasAccess = true;
                                     break;
                                 }
                             }
                         }
                     }
-
-                    if (!$hasAccess) {
-                        http_response_code(403);
-                        echo 'Forbidden: You do not have permission to access this attachment.';
-                        exit;
-                    }
                 }
+                $stmt->close();
+            }
+
+            // Allow active story media for the owner or their contacts
+            if (!$hasAccess) {
+                $storyStmt = @$conn->prepare(
+                    "SELECT 1 FROM lc_stories s
+                     WHERE s.media_url LIKE ? AND s.expires_at > NOW()
+                       AND (s.user_id = ? OR EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = s.user_id AND c.contact_user_id = ?))
+                     LIMIT 1"
+                );
+                if ($storyStmt) {
+                    $storyStmt->bind_param("sii", $likePattern, $userId, $userId);
+                    if (@$storyStmt->execute()) {
+                        $storyRes = $storyStmt->get_result();
+                        if ($storyRes && $storyRes->num_rows > 0) {
+                            $hasAccess = true;
+                        }
+                    }
+                    $storyStmt->close();
+                }
+            }
+
+            if (!$hasAccess) {
+                http_response_code(403);
+                echo 'Forbidden: You do not have permission to access this attachment.';
+                exit;
             }
         }
     }

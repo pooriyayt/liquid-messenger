@@ -94,19 +94,38 @@
 
     .EmojiPicker-header-items {
       position: relative;
+
       display: flex;
+      flex-shrink: 0;
+      gap: 0.125rem;
       align-items: center;
+
+      @media (max-width: 600px) {
+        gap: 0;
+      }
     }
 
     .symbol-set-button {
       flex-shrink: 0;
       margin: 0 0.25rem;
       border-radius: 0.5rem !important;
+
+      @media (max-width: 600px) {
+        width: 2.75rem !important;
+        min-width: 2.75rem;
+        height: 2.75rem !important;
+        min-height: 2.75rem;
+        margin: 0;
+      }
     }
 
     .EmojiPicker-header-pill .symbol-set-button {
       margin: 0 0.0625rem;
       border-radius: 50% !important;
+
+      @media (max-width: 600px) {
+        margin: 0;
+      }
     }
 
     .EmojiPicker-header-recent {
@@ -116,9 +135,14 @@
     .EmojiPicker-header-items > .symbol-set-button.activated {
       background-color: rgba(var(--color-text-secondary-rgb), 0.12);
     }
+
+    @media (max-width: 600px) {
+      padding: 0 0.25rem;
+    }
   }
 
   &-header-cover {
+    flex-shrink: 0;
     width: 2.125rem !important;
     height: 2.125rem !important;
     padding: 0.1875rem;
@@ -126,6 +150,13 @@
     .EmojiPicker-cover-icon {
       width: 1.75rem;
       height: 1.75rem;
+    }
+
+    @media (max-width: 600px) {
+      width: 2.75rem !important;
+      min-width: 2.75rem;
+      height: 2.75rem !important;
+      min-height: 2.75rem;
     }
   }
 
@@ -151,5 +182,9 @@
 
     background-color: rgba(0, 0, 0, 0.3);
     backdrop-filter: blur(4px);
+  }
+
+  @media (max-width: 600px) {
+    --emoji-picker-header-height: 3.25rem;
   }
 }

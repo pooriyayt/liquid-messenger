@@ -115,7 +115,6 @@ const ICONS_BY_CATEGORY: Record<string, IconName> = {
 
 const OPEN_ANIMATION_DELAY = 200;
 const COVER_SIZE = 1.75 * REM;
-const PILL_EXPANDED_WIDTH = 10 * REM;
 const INTERSECTION_THROTTLE = 200;
 const LOAD_MORE_THRESHOLD = 500;
 const DEFAULT_ID_PREFIX = 'emoji-picker';
@@ -341,7 +340,10 @@ const EmojiPicker = ({
       }
 
       const target = isPillActive
-        ? header.querySelector<HTMLElement>('.EmojiPicker-header-pill')
+        ? (
+          header.querySelector<HTMLElement>('.EmojiPicker-header-pill .symbol-set-button.activated')
+          || header.querySelector<HTMLElement>('.EmojiPicker-header-pill')
+        )
         : header.querySelector<HTMLElement>('.symbol-set-button.activated');
       if (!target) {
         return;
@@ -349,7 +351,7 @@ const EmojiPicker = ({
 
       const headerRect = header.getBoundingClientRect();
       const targetRect = target.getBoundingClientRect();
-      const targetWidth = isPillActive ? PILL_EXPANDED_WIDTH : targetRect.width;
+      const targetWidth = targetRect.width;
       const targetLeftInContent = targetRect.left - headerRect.left + header.scrollLeft;
       const newLeft = targetLeftInContent - (headerRect.width - targetWidth) / 2;
       animateHorizontalScroll(header, newLeft);

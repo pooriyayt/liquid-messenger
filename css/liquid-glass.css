@@ -22,7 +22,13 @@
   --header-shadow: 0 10px 24px rgba(7, 12, 24, 0.28);
   --header-bg: rgba(13, 19, 34, 0.6);
   --header-border: 1px solid rgba(120, 190, 255, 0.14);
-  --header-radius: 18px;
+  /* Unified Apple HIG concentric border-radius scale */
+  --lc-radius-panel: 24px;
+  --lc-radius-card: 18px;
+  --lc-radius-control: 14px;
+  --lc-radius-chip: 10px;
+  --lc-radius-pill: 9999px;
+  --header-radius: var(--lc-radius-card);
   --glass-border: 1px solid rgba(120, 190, 255, 0.18);
   --glass-blur: 16px;
   --danger-color: #ff6b6b;
@@ -712,7 +718,7 @@ body::before {
 /* Liquid Glass Card Effect */
 .glass-card {
   background: var(--glass-bg);
-  border-radius: 20px;
+  border-radius: var(--lc-radius-panel);
   padding: 24px;
   backdrop-filter: blur(var(--glass-blur));
   -webkit-backdrop-filter: blur(var(--glass-blur));
@@ -1358,5 +1364,31 @@ body::before {
 
   .chat-messages {
     padding: 18px;
+  }
+}
+
+/* Accessibility fallbacks for Liquid Glass */
+@media (prefers-reduced-transparency: reduce) {
+  .glass-card,
+  .glass-nav,
+  .chat-container,
+  .chat-header,
+  .chat-sidebar,
+  .chat-input,
+  .chat-main {
+    background: var(--bg-secondary) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-card,
+  .glass-nav,
+  .chat-container,
+  .chat-header,
+  .chat-sidebar,
+  .chat-input {
+    background: var(--bg-secondary);
   }
 }

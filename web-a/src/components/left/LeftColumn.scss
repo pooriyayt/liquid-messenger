@@ -50,6 +50,13 @@
       + .DropdownMenu {
         margin-left: 0.25rem;
       }
+
+      @media (max-width: 600px) {
+        width: 2.75rem;
+        min-width: 2.75rem;
+        height: 2.75rem;
+        min-height: 2.75rem;
+      }
     }
 
     body.is-tauri.is-macos #Main:not(.is-fullscreen):not(.folders-sidebar-visible) &:not(#TopicListHeader) {

@@ -15,6 +15,7 @@ import buildClassName from '../../../util/buildClassName';
 
 import useSelector from '../../../hooks/data/useSelector';
 import useInterval from '../../../hooks/schedulers/useInterval';
+import useAppLayout from '../../../hooks/useAppLayout';
 import useForumPanelRender from '../../../hooks/useForumPanelRender';
 import useLang from '../../../hooks/useLang';
 import useLastCallback from '../../../hooks/useLastCallback';
@@ -72,7 +73,9 @@ const LeftMain = ({
   isFoldersSidebarShown,
 }: OwnProps) => {
   const { openLeftColumnContent } = getActions();
-  const [isNewChatButtonShown, setIsNewChatButtonShown] = useState(IS_TOUCH_ENV);
+  const { isMobile } = useAppLayout();
+  const shouldAlwaysShowFab = IS_TOUCH_ENV || isMobile;
+  const [isNewChatButtonShown, setIsNewChatButtonShown] = useState(shouldAlwaysShowFab);
   const [tauriUpdate, setTauriUpdate] = useState<Update>();
   const [isTauriUpdateDownloading, setIsTauriUpdateDownloading] = useState(false);
 
@@ -109,6 +112,10 @@ const LeftMain = ({
 
   const handleMouseLeave = useLastCallback(() => {
     isMouseInsideRef.current = false;
+
+    if (shouldAlwaysShowFab) {
+      return;
+    }
 
     if (closeTimeout) {
       clearTimeout(closeTimeout);
@@ -159,7 +166,7 @@ const LeftMain = ({
       autoCloseTimeout = window.setTimeout(() => {
         setIsNewChatButtonShown(false);
       }, BUTTON_CLOSE_DELAY_MS);
-    } else if (isMouseInsideRef.current || IS_TOUCH_ENV) {
+    } else if (isMouseInsideRef.current || shouldAlwaysShowFab) {
       setIsNewChatButtonShown(true);
     }
 
@@ -169,7 +176,7 @@ const LeftMain = ({
         autoCloseTimeout = undefined;
       }
     };
-  }, [content]);
+  }, [content, shouldAlwaysShowFab]);
 
   const checkTauriUpdate = useLastCallback(() => {
     window.tauri?.checkUpdate()
@@ -194,8 +201,8 @@ const LeftMain = ({
   return (
     <div
       id="LeftColumn-main"
-      onMouseEnter={!IS_TOUCH_ENV ? handleMouseEnter : undefined}
-      onMouseLeave={!IS_TOUCH_ENV ? handleMouseLeave : undefined}
+      onMouseEnter={!shouldAlwaysShowFab ? handleMouseEnter : undefined}
+      onMouseLeave={!shouldAlwaysShowFab ? handleMouseLeave : undefined}
     >
       <LeftMainHeader
         shouldHideSearch={isForumPanelVisible}

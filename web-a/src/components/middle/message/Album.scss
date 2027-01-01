@@ -8,8 +8,10 @@
   max-width: 100%;
   margin: auto;
 
-  .message-content:not(.is-forwarded).media.text & {
-    margin-block: -0.3125rem 0.3125rem;
+  .message-content:not(.is-forwarded):not(.is-inverted-media):not(
+    .force-sender-name
+  ):not(.is-via-bot):not(.has-subheader).media.text & {
+    margin-block: calc(var(--lc-bubble-pad-top, 0.4375rem) * -1) 0.3125rem;
   }
 
   .message-content:not(.is-inverted-media).has-subheader.media.text & {

@@ -419,7 +419,7 @@ const EmbeddedMessage = ({
         composerForwardSenders && 'is-input-forward',
         suggestedPostInfo && 'is-suggested-post',
       )}
-      dir={lang.isRtl ? 'rtl' : undefined}
+      dir={lang.isRtl ? 'rtl' : 'ltr'}
       data-testid="embedded-message"
       onClick={onClick || canExpand ? handleClick : undefined}
     >
@@ -441,6 +441,7 @@ const EmbeddedMessage = ({
       <div className="message-text">
         <p
           ref={textRef}
+          dir="auto"
           className={buildClassName(
             'embedded-text-wrapper shared-canvas-container',
             isMultiline && 'multiline',
@@ -449,7 +450,7 @@ const EmbeddedMessage = ({
         >
           {renderTextContent()}
         </p>
-        <div className="message-title">
+        <div className="message-title" dir="auto">
           {renderSender()}
           {renderForwardSender()}
         </div>

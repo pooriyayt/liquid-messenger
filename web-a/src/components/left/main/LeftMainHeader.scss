@@ -15,11 +15,21 @@ $header-button-room: 3rem;
     width: 2.5rem;
     /* stylelint-disable-next-line plugin/no-low-performance-animation-properties */
     transition: width var(--layer-transition);
+
+    @media (max-width: 600px) {
+      width: 2.75rem;
+      min-width: 2.75rem;
+    }
   }
 
   .DropdownMenuFiller {
     width: 2.5rem;
     height: 2.5rem;
+
+    @media (max-width: 600px) {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
   }
 
   .DropdownMenu.rtl {

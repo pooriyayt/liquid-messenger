@@ -286,14 +286,23 @@
     .typing-status {
       unicode-bidi: plaintext;
       flex-grow: 1;
+
+      min-width: 0;
       padding-right: 0.25rem;
+
       color: var(--color-text-secondary);
 
       &[dir="ltr"] {
         text-align: left;
+
+        .last-message-summary {
+          text-align: left;
+        }
       }
 
       .sender-name {
+        unicode-bidi: isolate;
+        flex-shrink: 0;
         color: var(--color-chat-username);
 
         body.is-macos &,
@@ -303,6 +312,7 @@
       }
 
       .draft {
+        flex-shrink: 0;
         color: var(--color-error);
       }
     }
@@ -310,10 +320,14 @@
     .last-message {
       overflow: hidden;
       display: flex;
-      &-summary {
-        overflow: hidden;
-        flex: unset;
+      align-items: center;
 
+      &-summary {
+        unicode-bidi: plaintext;
+        overflow: hidden;
+        flex: 1;
+
+        min-width: 0;
         max-width: none;
 
         text-overflow: ellipsis;
@@ -324,7 +338,9 @@
         margin-inline-end: 0.5ch;
       }
 
-      .colon, .chat-prefix-icon {
+      .colon,
+      .chat-prefix-icon {
+        flex-shrink: 0;
         margin-inline-end: 0.1875rem;
       }
 
@@ -337,7 +353,7 @@
       .emoji-small {
         width: 1rem;
         height: 1rem;
-        vertical-align: -0.125rem;
+        vertical-align: -0.1875rem;
       }
     }
   }
@@ -366,6 +382,10 @@
         padding-right: 0;
         padding-left: 0.5rem;
         text-align: right;
+
+        .last-message-summary {
+          text-align: right;
+        }
       }
     }
   }
