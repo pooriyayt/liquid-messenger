@@ -53,7 +53,9 @@ import {
   parsePeerId,
   userPeerId,
 } from './mappers';
-import { getRegisteredMediaMime, getRegisteredMediaUrl, registerMediaUrl } from './mediaMap';
+import {
+  clearAvatarUrls, getRegisteredMediaMime, getRegisteredMediaUrl, registerAvatarUrls, registerMediaUrl,
+} from './mediaMap';
 import {
   DUCK_STICKER_SET_ID,
   EXTRA_PACKS,
@@ -791,10 +793,10 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
         const picUrl = avatarUrlForPic(res.info.pic);
         if (picUrl) {
           const avatarPhotoId = avatarIdForPic('lc_av', chat.id, res.info.pic);
-          registerMediaUrl(`avatar${chat.id}`, picUrl, 'image/jpeg');
-          registerMediaUrl(`photo${avatarPhotoId}`, picUrl, 'image/jpeg');
+          registerAvatarUrls(chat.id, avatarPhotoId, picUrl, 'image/jpeg');
           emitter?.({ '@type': 'updateChat', id: chat.id, chat: { avatarPhotoId } });
         } else {
+          clearAvatarUrls(chat.id);
           emitter?.({ '@type': 'updateChat', id: chat.id, chat: { avatarPhotoId: undefined } });
         }
       }
@@ -1026,6 +1028,7 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
         await bridgeFetch('manage', {
           body: { op: 'set_photo', kind: parsed.kind, id: parsed.id, remove: 1 },
         });
+        clearAvatarUrls(chat.id);
         emitter?.({ '@type': 'updateChat', id: chat.id, chat: { avatarPhotoId: undefined } });
         return true;
       }
@@ -1042,8 +1045,8 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       const picUrl = avatarUrlForPic(res.pic);
       if (picUrl) {
         const avatarPhotoId = avatarIdForPic('lc_av', chat.id, res.pic);
-        registerMediaUrl(`avatar${chat.id}`, picUrl, mime || 'image/jpeg');
-        registerMediaUrl(`photo${avatarPhotoId}`, picUrl, mime || 'image/jpeg');
+        registerAvatarUrls(chat.id, avatarPhotoId, picUrl, mime || 'image/jpeg');
+        seedMediaCache(`photo${avatarPhotoId}`, blob, MEDIA_CACHE_NAME_AVATARS);
         emitter?.({ '@type': 'updateChat', id: chat.id, chat: { avatarPhotoId } });
       }
       return true;
@@ -1830,6 +1833,47 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       return true;
     }
 
+    case 'fetchProfilePhotos': {
+      const peer = a0?.peer;
+      if (!peer?.id) return { photos: [], count: 0, nextOffsetId: undefined };
+      const parsed = parsePeerId(String(peer.id));
+      let rawPic: string | undefined;
+      let isPersonal = false;
+      if (parsed.kind === 'direct') {
+        const res = await bridgeFetch<{ profile?: any }>('user_profile', { query: { user_id: parsed.id } });
+        const prof = res?.profile;
+        if (!prof) return { photos: [], count: 0, nextOffsetId: undefined };
+        const isSelf = parsed.id === meId;
+        const personalPic = !isSelf && prof.personal_avatar_url ? prof.personal_avatar_url : undefined;
+        isPersonal = Boolean(personalPic);
+        rawPic = personalPic || (!prof.profile_pic_hidden ? prof.profile_pic : undefined);
+      } else {
+        const res = await bridgeFetch<any>('manage', { body: { op: 'list', kind: parsed.kind, id: parsed.id } });
+        rawPic = res?.info?.pic;
+      }
+      const picUrl = avatarUrlForPic(rawPic);
+      if (!picUrl) {
+        return { photos: [], count: 0, nextOffsetId: undefined };
+      }
+      const peerId = String(peer.id);
+      const avatarPhotoId = avatarIdForPic(isPersonal ? 'lc_pav' : 'lc_av', peerId, rawPic);
+      registerAvatarUrls(peerId, avatarPhotoId, picUrl, 'image/jpeg');
+      return {
+        photos: [{
+          mediaType: 'photo',
+          id: avatarPhotoId,
+          date: Math.floor(Date.now() / 1000),
+          sizes: [
+            { type: 'm', width: 320, height: 320 },
+            { type: 'x', width: 640, height: 640 },
+          ],
+          isVideo: false,
+        }],
+        count: 1,
+        nextOffsetId: undefined,
+      };
+    }
+
     case 'uploadProfilePhoto': {
       const raw = a0;
       const blob: Blob | undefined = raw instanceof Blob
@@ -1854,8 +1898,8 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       }
       if (!picUrl) return undefined;
       const avatarPhotoId = avatarIdForPic('lc_av', selfId, res.profile_pic);
-      registerMediaUrl(`avatar${selfId}`, picUrl, mime || 'image/jpeg');
-      registerMediaUrl(`photo${avatarPhotoId}`, picUrl, mime || 'image/jpeg');
+      registerAvatarUrls(selfId, avatarPhotoId, picUrl, mime || 'image/jpeg');
+      seedMediaCache(`photo${avatarPhotoId}`, blob, MEDIA_CACHE_NAME_AVATARS);
       emitter?.({
         '@type': 'updateUser',
         id: selfId,
@@ -1866,7 +1910,10 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
           mediaType: 'photo',
           id: avatarPhotoId,
           date: Math.floor(Date.now() / 1000),
-          sizes: [{ type: 'm', width: 320, height: 320 }],
+          sizes: [
+            { type: 'm', width: 320, height: 320 },
+            { type: 'x', width: 640, height: 640 },
+          ],
           isVideo: false,
         },
       };
@@ -1879,6 +1926,7 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       if (sessionObj) {
         sessionObj.profile_pic = 'default.png';
       }
+      clearAvatarUrls(selfId);
       emitter?.({
         '@type': 'updateUser',
         id: selfId,
@@ -1987,7 +2035,12 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       }
       // Persist downloaded media in Cache API (skip TinyASR models which use OPFS)
       if (!url.startsWith('documentlc_asr_')) {
-        const cacheName = url.startsWith('avatar') ? MEDIA_CACHE_NAME_AVATARS : MEDIA_CACHE_NAME;
+        const isAvatarCache = url.startsWith('avatar') || url.startsWith('profile')
+          || url.startsWith('photolc_av_') || url.startsWith('photolc_pav_');
+        if (isAvatarCache && resContentType.includes('text/html')) {
+          return undefined;
+        }
+        const cacheName = isAvatarCache ? MEDIA_CACHE_NAME_AVATARS : MEDIA_CACHE_NAME;
         const typedBlob = dataBlob.type ? dataBlob : new Blob([dataBlob], { type: mimeType });
         void cacheApi.save(cacheName, url, typedBlob);
         return { dataBlob: typedBlob, mimeType };
@@ -2364,12 +2417,12 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       await bridgeFetch('personal_avatar', {
         body: { op: 'set', target_user_id: targetUid, file_url: up.file_url },
       });
-      const avatarId = `lc_pav_${userPeerId(targetUid)}`;
-      registerMediaUrl(`avatar${userPeerId(targetUid)}`, up.file_url, 'image/jpeg');
-      registerMediaUrl(`photo${avatarId}`, up.file_url, 'image/jpeg');
+      const targetPeer = userPeerId(targetUid);
+      const avatarId = avatarIdForPic('lc_pav', targetPeer, up.file_url);
+      registerAvatarUrls(targetPeer, avatarId, up.file_url, 'image/jpeg');
       emitter?.({
         '@type': 'updateUser',
-        id: userPeerId(targetUid),
+        id: targetPeer,
         user: { avatarPhotoId: avatarId },
       });
       return true;

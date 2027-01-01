@@ -48,20 +48,61 @@ export function registerDirectMediaUrl(hash: string, rawUrl?: string | null, mim
   return rawUrl;
 }
 
+export function registerAvatarUrls(peerId: string, avatarPhotoId: string, rawUrl?: string | null, mimeType = 'image/jpeg'): string | undefined {
+  const resolved = resolveLiquidUrl(rawUrl);
+  if (!peerId || !avatarPhotoId || !resolved) return undefined;
+  urlByHash.set(`avatar${peerId}`, resolved);
+  urlByHash.set(`profile${peerId}`, resolved);
+  urlByHash.set(`photo${avatarPhotoId}`, resolved);
+  urlByHash.set(`avatar${peerId}?${avatarPhotoId}`, resolved);
+  urlByHash.set(`profile${peerId}?${avatarPhotoId}`, resolved);
+  if (mimeType) {
+    mimeByHash.set(`avatar${peerId}`, mimeType);
+    mimeByHash.set(`profile${peerId}`, mimeType);
+    mimeByHash.set(`photo${avatarPhotoId}`, mimeType);
+    mimeByHash.set(`avatar${peerId}?${avatarPhotoId}`, mimeType);
+    mimeByHash.set(`profile${peerId}?${avatarPhotoId}`, mimeType);
+  }
+  return resolved;
+}
+
+export function clearAvatarUrls(peerId: string) {
+  if (!peerId) return;
+  urlByHash.delete(`avatar${peerId}`);
+  urlByHash.delete(`profile${peerId}`);
+  for (const key of Array.from(urlByHash.keys())) {
+    if (key.startsWith(`avatar${peerId}?`) || key.startsWith(`profile${peerId}?`)) {
+      urlByHash.delete(key);
+    }
+  }
+}
+
 export function getRegisteredMediaUrl(hash: string): string | undefined {
   if (!hash) return undefined;
   const direct = urlByHash.get(hash);
   if (direct) return direct;
 
-  // Strip query suffixes such as `?size=m` or `?size=x` used by Web A media components
-  const baseKey = hash.split('?')[0];
+  const qIdx = hash.indexOf('?');
+  const baseKey = qIdx >= 0 ? hash.slice(0, qIdx) : hash;
+  const queryPart = qIdx >= 0 ? hash.slice(qIdx + 1) : '';
+
+  // Versioned avatar query (e.g. `profile123?lc_av_123_abc` or `avatar123?lc_av_123_abc`)
+  if (queryPart && (baseKey.startsWith('avatar') || baseKey.startsWith('profile'))) {
+    const versioned = urlByHash.get(`photo${queryPart}`);
+    if (versioned) return versioned;
+  }
+
   const baseMatch = urlByHash.get(baseKey);
   if (baseMatch) return baseMatch;
 
-  // Fallback for avatar prefixes (`avatar123`, `avatar-123`)
+  // Fallback between `avatar<id>` and `profile<id>` prefixes
   if (baseKey.startsWith('avatar')) {
     const idPart = baseKey.slice('avatar'.length);
-    return urlByHash.get(`avatar${idPart}`);
+    return urlByHash.get(`avatar${idPart}`) || urlByHash.get(`profile${idPart}`);
+  }
+  if (baseKey.startsWith('profile')) {
+    const idPart = baseKey.slice('profile'.length);
+    return urlByHash.get(`profile${idPart}`) || urlByHash.get(`avatar${idPart}`);
   }
   return undefined;
 }

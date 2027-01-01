@@ -66,7 +66,14 @@ addActionHandler('updateProfile', async (global, actions, payload): Promise<void
   setGlobal(global);
 
   if (photo) {
-    await callApi('uploadProfilePhoto', { photo });
+    const uploadResult = await callApi('uploadProfilePhoto', { photo });
+    if (!uploadResult) {
+      setGlobal(updateTabState(getGlobal(), {
+        profileEdit: { progress: ProfileEditProgress.Error },
+      }, tabId));
+      actions.showNotification({ message: 'Failed to upload profile photo. Please try again.', tabId });
+      return;
+    }
   }
 
   if (firstName || lastName || about) {

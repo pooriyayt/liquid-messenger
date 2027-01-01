@@ -121,6 +121,12 @@ export function getChatAvatarHash(
     return undefined;
   }
 
+  // Liquid Chat serves a single canonical avatar file per versioned photo ID.
+  // Using `photo<id>?size=m` shares the exact same cache key across Avatar (small/jumbo) and ProfilePhoto.
+  if (avatarPhotoId.startsWith('lc_av_') || avatarPhotoId.startsWith('lc_pav_')) {
+    return `photo${avatarPhotoId}?size=m`;
+  }
+
   switch (size) {
     case 'big':
       return `profile${owner.id}?${avatarPhotoId}`;

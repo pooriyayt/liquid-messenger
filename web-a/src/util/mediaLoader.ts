@@ -201,7 +201,9 @@ async function fetchFromCacheOrRemote(
   ensureCurrentMemoryCacheGeneration(generation);
 
   if (!MEDIA_CACHE_DISABLED) {
-    const cacheName = url.startsWith('avatar') ? MEDIA_CACHE_NAME_AVATARS : MEDIA_CACHE_NAME;
+    const isAvatarCache = url.startsWith('avatar') || url.startsWith('profile')
+      || url.startsWith('photolc_av_') || url.startsWith('photolc_pav_');
+    const cacheName = isAvatarCache ? MEDIA_CACHE_NAME_AVATARS : MEDIA_CACHE_NAME;
     const cached = await cacheApi.fetch(cacheName, url, asCacheApiType[mediaFormat]!);
 
     if (cached) {
@@ -256,7 +258,9 @@ async function fetchFromCacheOrRemote(
 export async function unload(url: string) {
   memoryCache.delete(url);
   if (!MEDIA_CACHE_DISABLED) {
-    const cacheName = url.startsWith('avatar') ? MEDIA_CACHE_NAME_AVATARS : MEDIA_CACHE_NAME;
+    const isAvatarCache = url.startsWith('avatar') || url.startsWith('profile')
+      || url.startsWith('photolc_av_') || url.startsWith('photolc_pav_');
+    const cacheName = isAvatarCache ? MEDIA_CACHE_NAME_AVATARS : MEDIA_CACHE_NAME;
     await cacheApi.remove(cacheName, url);
   }
 }

@@ -19,7 +19,7 @@ import type {
 
 import { CHANNEL_ID_BASE } from '../../config';
 import { getServerTimeOffset } from './client';
-import { registerMediaUrl } from './mediaMap';
+import { registerAvatarUrls, registerMediaUrl } from './mediaMap';
 import { findLiquidStickerById, LIQUID_STATUS_EMOJIS } from './offlinePacks';
 
 export const DEFAULT_USER_PIC = 'default.png';
@@ -214,8 +214,7 @@ export function mapUser(row: any, currentUserId: number): { user: ApiUser; statu
   const picPath = personalPic || (!row.profile_pic_hidden ? avatarUrlForPic(row.profile_pic) : undefined);
   if (picPath) {
     avatarPhotoId = avatarIdForPic(personalPic ? 'lc_pav' : 'lc_av', id, rawPic);
-    registerMediaUrl(`avatar${id}`, picPath, 'image/jpeg');
-    registerMediaUrl(`photo${avatarPhotoId}`, picPath, 'image/jpeg');
+    registerAvatarUrls(id, avatarPhotoId, picPath, 'image/jpeg');
   }
 
   let emojiStatus: ApiUser['emojiStatus'];
@@ -345,8 +344,7 @@ export function mapChat(row: any, currentUserId: number): ApiChat {
     let avatarPhotoId: string | undefined;
     if (picPath) {
       avatarPhotoId = avatarIdForPic('lc_av', id, rawGroupPic);
-      registerMediaUrl(`avatar${id}`, picPath, 'image/jpeg');
-      registerMediaUrl(`photo${avatarPhotoId}`, picPath, 'image/jpeg');
+      registerAvatarUrls(id, avatarPhotoId, picPath, 'image/jpeg');
     }
     const role = row.group_role || row.role || row.my_role;
     const isOwner = role === 'owner' || Number(row.creator_id || row.created_by) === currentUserId;
@@ -380,8 +378,7 @@ export function mapChat(row: any, currentUserId: number): ApiChat {
     let avatarPhotoId: string | undefined;
     if (picPath) {
       avatarPhotoId = avatarIdForPic('lc_av', id, rawChannelPic);
-      registerMediaUrl(`avatar${id}`, picPath, 'image/jpeg');
-      registerMediaUrl(`photo${avatarPhotoId}`, picPath, 'image/jpeg');
+      registerAvatarUrls(id, avatarPhotoId, picPath, 'image/jpeg');
     }
     const role = row.channel_role || row.role || row.my_role;
     const isOwner = role === 'owner' || Number(row.creator_id || row.created_by) === currentUserId;
@@ -410,11 +407,12 @@ export function mapChat(row: any, currentUserId: number): ApiChat {
   const isSaved = uid === currentUserId || row.type === 'saved';
   const safeUsername = isSaved ? undefined : sanitizePublicUsername(row.username);
   const personalPic = !isSaved && row.personal_avatar_url ? avatarUrlForPic(row.personal_avatar_url) : undefined;
+  const rawPic = personalPic ? row.personal_avatar_url : row.profile_pic;
   const picPath = personalPic || (!isSaved && !row.profile_pic_hidden ? avatarUrlForPic(row.profile_pic) : undefined);
   let avatarPhotoId: string | undefined;
   if (picPath) {
-    avatarPhotoId = personalPic ? `lc_pav_${id}` : `lc_av_${id}`;
-    registerMediaUrl(`avatar${id}`, picPath, 'image/jpeg');
+    avatarPhotoId = avatarIdForPic(personalPic ? 'lc_pav' : 'lc_av', id, rawPic);
+    registerAvatarUrls(id, avatarPhotoId, picPath, 'image/jpeg');
   }
   return {
     id,

@@ -4,13 +4,13 @@ import { pause } from '../util/schedulers';
 declare const self: ServiceWorkerGlobalScope;
 
 // An attempt to fix freezing UI on iOS
-const TIMEOUT = 3000;
+const TIMEOUT = 5000;
 const CACHE_UPDATE_TIMEOUT = 30000;
 
 export async function respondWithCacheNetworkFirst(e: FetchEvent) {
   const abortController = new AbortController();
   const cachePromise = self.caches.open(ASSET_CACHE_NAME);
-  const remotePromise = fetchAsset(e.request, abortController.signal);
+  const remotePromise = fetchAsset(e.request, abortController.signal, true);
 
   e.waitUntil(cacheAssetResponse(e.request, cachePromise, remotePromise, abortController));
 
@@ -72,8 +72,15 @@ async function resolveCachedResponse(request: Request, cachePromise: Promise<Cac
   return undefined;
 }
 
-async function fetchAsset(request: Request, abortSignal: AbortSignal): Promise<AssetResponse> {
-  const response = await fetch(request, { signal: abortSignal });
+async function fetchAsset(
+  request: Request,
+  abortSignal: AbortSignal,
+  bypassHttpCache = false,
+): Promise<AssetResponse> {
+  const response = await fetch(
+    request,
+    bypassHttpCache ? { signal: abortSignal, cache: 'no-cache' } : { signal: abortSignal },
+  );
 
   return {
     response,

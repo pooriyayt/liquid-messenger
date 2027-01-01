@@ -73,17 +73,18 @@ if (IS_SERVICE_WORKER_SUPPORTED) {
         }
       }
 
-      await navigator.serviceWorker.register(serviceWorkerUrl, SERVICE_WORKER_OPTIONS);
+      const registration = await navigator.serviceWorker.register(serviceWorkerUrl, SERVICE_WORKER_OPTIONS);
+      void registration.update().catch(() => undefined);
 
       if (DEBUG) {
         // eslint-disable-next-line no-console
         console.log('[SW] ServiceWorker registered');
       }
 
-      const registration = await navigator.serviceWorker.ready;
+      const readyRegistration = await navigator.serviceWorker.ready;
 
-      if (!navigator.serviceWorker.controller && registration.active) {
-        const worker = registration.active;
+      if (!navigator.serviceWorker.controller && readyRegistration.active) {
+        const worker = readyRegistration.active;
         await new Promise<void>((resolve) => {
           const timeout = setTimeout(finish, CONTROLLER_TIMEOUT_MS);
 
@@ -122,7 +123,8 @@ if (IS_SERVICE_WORKER_SUPPORTED) {
     }
   });
   window.addEventListener('focus', async () => {
-    await navigator.serviceWorker.ready;
+    const registration = await navigator.serviceWorker.ready;
+    void registration.update().catch(() => undefined);
     subscribeToWorker();
   });
 }

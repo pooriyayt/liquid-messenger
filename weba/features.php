@@ -420,6 +420,8 @@ try {
             $id
         )->fetch_all(MYSQLI_ASSOC);
         foreach ($list as &$mRow) {
+            $mRow = normalizeProfileRow($mRow);
+            if (empty($mRow['profile_pic'])) $mRow['profile_pic'] = 'default.png';
             $isC = !empty($mRow['is_contact']);
             $mUid = (int) $mRow['user_id'];
             if ($mUid !== $who && lc_is_email_like_username($mRow['username'] ?? '')) $mRow['username'] = '';
@@ -637,6 +639,8 @@ try {
         $id
     )->fetch_all(MYSQLI_ASSOC);
     foreach ($list as &$mRow) {
+        $mRow = normalizeProfileRow($mRow);
+        if (empty($mRow['profile_pic'])) $mRow['profile_pic'] = 'default.png';
         $isC = !empty($mRow['is_contact']);
         $mUid = (int) $mRow['user_id'];
         if ($mUid !== $who && lc_is_email_like_username($mRow['username'] ?? '')) $mRow['username'] = '';
@@ -652,6 +656,8 @@ try {
         ? kq("SELECT r.user_id,u.username,u.full_name,u.profile_pic,UNIX_TIMESTAMP(r.requested_at) AS requested_at FROM $reqTable r JOIN users u ON u.user_id=r.user_id WHERE r.$field=? ORDER BY r.requested_at", $id)->fetch_all(MYSQLI_ASSOC)
         : [];
     foreach ($pending as &$pRow) {
+        $pRow = normalizeProfileRow($pRow);
+        if (empty($pRow['profile_pic'])) $pRow['profile_pic'] = 'default.png';
         if (lc_is_email_like_username($pRow['username'] ?? '')) $pRow['username'] = '';
     }
     unset($pRow);

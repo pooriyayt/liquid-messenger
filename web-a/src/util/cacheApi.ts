@@ -283,9 +283,15 @@ export function normalizeCacheKey(key: string): string {
   const qIndex = key.indexOf('?');
   if (qIndex === -1) return key;
   const base = key.slice(0, qIndex);
+  const query = key.slice(qIndex + 1);
+  // Keep versioned avatar query suffixes (`?lc_av_...` / `?lc_pav_...`) so new uploads never reuse stale cache.
+  if (query.startsWith('lc_av_') || query.startsWith('lc_pav_')) {
+    return key;
+  }
   // Liquid Chat serves one canonical file per media ID; ignore ?size= / ?download / ?mime= variants
   if (
     base.startsWith('avatar')
+    || base.startsWith('profile')
     || base.startsWith('photolc_m_')
     || base.startsWith('documentlc_m_')
     || base.startsWith('photolc_av_')
