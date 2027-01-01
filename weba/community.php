@@ -126,6 +126,7 @@ if ($cmd === 'history') {
         unset($r['encrypted_content']);
         $rows[] = $r;
     }
+    lc_attach_message_reactions($conn, $rows, $who);
     kok(['messages'=>$rows]);
 }
 if ($cmd === 'fetchTopics' || $cmd === 'fetchTopicsByIds') {
@@ -142,6 +143,7 @@ if ($cmd === 'fetchTopics' || $cmd === 'fetchTopicsByIds') {
             $messages[] = $r;
         }
     }
+    lc_attach_message_reactions($conn, $messages, $who);
     kok(['topics'=>$topics, 'messages'=>$messages]);
 }
 if ($cmd === 'createTopic') {

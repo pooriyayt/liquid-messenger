@@ -8,7 +8,20 @@ require_once __DIR__ . '/../includes/chat_functions.php';
 header('Content-Type: application/json; charset=utf-8');
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $who = (int) $u['user_id'];
-$input = $_POST ?: (json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true) ?: []);
+$decodedBody = [];
+if (defined('LC_TRANSPORT_BODY') && LC_TRANSPORT_BODY !== '') {
+    $decodedBody = json_decode(LC_TRANSPORT_BODY, true);
+} else {
+    $rawBody = file_get_contents('php://input');
+    $decodedBody = is_string($rawBody) && $rawBody !== '' ? json_decode($rawBody, true) : [];
+}
+if (!is_array($decodedBody)) {
+    $decodedBody = [];
+}
+$input = $decodedBody ?: (is_array($_POST) ? $_POST : []);
+if (!is_array($input)) {
+    $input = [];
+}
 
 function kq($sql, ...$params) {
     global $conn;
@@ -182,6 +195,7 @@ try {
             }
             $total = 0;
             foreach (kVisible($where, 0, 'counts') as $r) $total += (int) $r['total'];
+            lc_attach_message_reactions($conn, $messages, $who);
             kok(['messages' => $messages, 'total' => $total, 'server_time' => time()]);
         }
         if (!empty($input['counts'])) {
@@ -218,6 +232,7 @@ try {
             $messages[] = $r;
             if (count($messages) >= $limit) break;
         }
+        lc_attach_message_reactions($conn, $messages, $who);
         kok(['messages' => $messages, 'next' => ($rs->num_rows === 400 || count($messages) === $limit) ? $next : 0]);
     }
 
@@ -234,7 +249,11 @@ try {
             }
             requireK(kVisible("m.message_id=$mid", 1, 'ids')->num_rows);
             // Unicode CI collations can give different emoji the same unique key.
-            ensureReactionSchema($conn);
+            try {
+                ensureReactionSchema($conn);
+            } catch (Throwable $_) {
+                // Saving the reaction must not depend on ALTER privileges.
+            }
             static $reactionColChecked = false;
             if (!$reactionColChecked) {
                 $reactionColChecked = true;
@@ -242,7 +261,7 @@ try {
                     $colRes = $conn->query("SHOW FULL COLUMNS FROM message_reactions LIKE 'reaction'");
                     $col = $colRes ? $colRes->fetch_assoc() : null;
                     if ($col && ($col['Collation'] ?? '') !== 'utf8mb4_bin') {
-                        $conn->query("ALTER TABLE message_reactions MODIFY reaction VARCHAR(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL");
+                        $conn->query("ALTER TABLE message_reactions MODIFY reaction VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL");
                     }
                 } catch (Throwable $_) {
                     // Continue safely on hosts with restricted ALTER privileges.
@@ -262,38 +281,58 @@ try {
                 $wanted = array_slice($wanted, -3);
             }
             $wanted = array_values($wanted);
-            if ($old !== $wanted) {
+            $reactionChanged = $old !== $wanted;
+            if ($reactionChanged) {
                 kq("DELETE FROM message_reactions WHERE message_id=? AND user_id=?", $mid, $who);
                 foreach ($wanted as $value) {
                     kq("INSERT INTO message_reactions(message_id,user_id,reaction) VALUES(?,?,?)", $mid, $who, $value);
                 }
                 kq("UPDATE messages SET updated_at=NOW() WHERE message_id=?", $mid);
-                $event = ['message_id'=>$mid, 'sender_id'=>$who];
-                if ($target['group_id'] || $target['channel_id']) {
-                    $field = $target['group_id'] ? 'group_id' : 'channel_id';
-                    $table = $target['group_id'] ? 'group_members' : 'channel_members';
-                    $room = (int)$target[$field];
-                    $event[$field] = $room;
-                    kq("INSERT INTO events (user_id,conversation_id,type,payload_json,created_at)
-                        SELECT user_id,?, 'reaction',?,NOW() FROM $table WHERE $field=? AND user_id<>?",
-                        $room, json_encode($event), $room, $who);
-                } else {
-                    $peer = (int)($target['sender_id'] == $who ? $target['receiver_id'] : $target['sender_id']);
-                    if ($peer && $peer !== $who) lc_record_event($peer, $who, 'reaction', $event, $conn);
-                }
             }
             $conn->commit();
             $inTx = false;
+            if ($reactionChanged) {
+                try {
+                    if ($target['group_id'] || $target['channel_id']) {
+                        $field = $target['group_id'] ? 'group_id' : 'channel_id';
+                        $table = $target['group_id'] ? 'group_members' : 'channel_members';
+                        $room = (int)$target[$field];
+                        $event = ['message_id'=>$mid, 'sender_id'=>$who, $field=>$room];
+                        kq("INSERT INTO events (user_id,conversation_id,type,payload_json,created_at)
+                            SELECT user_id,?, 'reaction',?,NOW() FROM $table WHERE $field=? AND user_id<>?",
+                            $room, json_encode($event), $room, $who);
+                    } else {
+                        $peer = (int)($target['sender_id'] == $who ? $target['receiver_id'] : $target['sender_id']);
+                        if ($peer && $peer !== $who) {
+                            $peerRows = [];
+                            $peerRs = kq("SELECT BINARY reaction AS emoji, COUNT(*) AS n, MAX(user_id=$peer) AS mine, MIN(IF(user_id=$peer,reaction_id,NULL)) AS chosen FROM message_reactions WHERE message_id=? GROUP BY BINARY reaction", $mid);
+                            while ($row = $peerRs->fetch_assoc()) $peerRows[] = $row;
+                            lc_record_event($peer, $who, 'reaction', [
+                                'message_id' => $mid,
+                                'sender_id' => $who,
+                                'receiver_id' => $peer,
+                                'reactions' => $peerRows,
+                            ], $conn);
+                        }
+                    }
+                } catch (Throwable $_) {
+                    // Keep the saved reaction even if live notify fails.
+                }
+            }
             $ids = [$mid];
         }
         $offer = null;
         $peer = (int)($input['peer'] ?? 0);
         if ($peer > 0 && $peer !== $who) {
-            $offer = kq("SELECT w.slug AS version, u.full_name AS name FROM lc_chat_wallpapers w
-                JOIN users u ON u.user_id=w.user_id WHERE w.user_id=? AND w.chat_key=? AND CHAR_LENGTH(w.slug)=32",
-                $peer, "offer:$who")->fetch_assoc();
-            if ($offer && isset($offer['name'])) {
-                $offer['name'] = (string) (decryptProfileField($offer['name']) ?: $offer['name']);
+            try {
+                $offer = kq("SELECT w.slug AS version, u.full_name AS name FROM lc_chat_wallpapers w
+                    JOIN users u ON u.user_id=w.user_id WHERE w.user_id=? AND w.chat_key=? AND CHAR_LENGTH(w.slug)=32",
+                    $peer, "offer:$who")->fetch_assoc();
+                if ($offer && isset($offer['name'])) {
+                    $offer['name'] = (string) (decryptProfileField($offer['name']) ?: $offer['name']);
+                }
+            } catch (Throwable $_) {
+                $offer = null;
             }
         }
         if (!$ids) kok(['sets' => [], 'offer'=>$offer]);

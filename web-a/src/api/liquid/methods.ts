@@ -89,6 +89,19 @@ import { setActiveSyncChat, setSyncEmitter, startLiquidSync, stopLiquidSync, tri
 
 let emitter: OnApiUpdate | undefined;
 const reactionWrites = new Map<number, Promise<any>>();
+const reactionWriteEpoch = new Map<number, number>();
+
+function bumpReactionWriteEpoch(messageId: number) {
+  reactionWriteEpoch.set(messageId, (reactionWriteEpoch.get(messageId) || 0) + 1);
+}
+
+export function isReactionWritePending(messageId: number) {
+  return reactionWrites.has(messageId);
+}
+
+export function getReactionWriteEpoch(messageId: number) {
+  return reactionWriteEpoch.get(messageId) || 0;
+}
 
 const AVAILABLE_REACTION_EMOJIS = [
   '👍', '❤', '🔥', '🥰', '👏', '😁', '🤔', '🤯', '😱', '😢',
@@ -237,25 +250,31 @@ function buildMessageMetaJson(
   });
 }
 
+function applyReactionRows(message: ApiMessage, rows?: any[]) {
+  const results = mapMessageReactions(rows);
+  message.reactions = results ? {
+    canSeeList: false,
+    results,
+  } : undefined;
+}
+
 async function fetchReactionsForMessages(chatId: string, messages: ApiMessage[]): Promise<void> {
   const ids = messages.map((m) => m.id).filter((id) => id > 0).slice(0, 100);
   if (!ids.length) return;
-  try {
-    const res = await bridgeFetch<{ sets?: Record<string, any[]> }>('emotes', {
-      body: { ids }, signal: AbortSignal.timeout?.(4500),
-    });
-    const sets = res?.sets || {};
-    messages.forEach((m) => {
-      const rows = sets[String(m.id)];
-      if (rows?.length) {
-        m.reactions = {
-          canSeeList: false,
-          results: mapMessageReactions(rows) || [],
-        };
-      }
-    });
-  } catch {
-    // Non-fatal
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await bridgeFetch<{ sets?: Record<string, any[]> }>('emotes', {
+        body: { ids }, signal: AbortSignal.timeout?.(12000),
+      });
+      const sets = res?.sets || {};
+      messages.forEach((m) => {
+        const rows = sets[String(m.id)] ?? sets[m.id as any];
+        if (Array.isArray(rows)) applyReactionRows(m, rows);
+      });
+      return;
+    } catch {
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
+    }
   }
 }
 
@@ -992,7 +1011,8 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       } });
       if (name === 'createTopic') return Number(data.id);
       if (!data.topics) return true;
-      const messages = data.messages.map((row: any) => mapMessage(row, chat.id, meId));
+      const messages = (data.messages || []).map((row: any) => mapMessage(row, chat.id, meId));
+      await fetchReactionsForMessages(chat.id, messages);
       const topics = data.topics.filter((row: any) => {
         if (options.topicIds) return options.topicIds.includes(Number(row.id));
         return !options.query || row.title.toLowerCase().includes(options.query.toLowerCase());
@@ -1302,7 +1322,7 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
             ? await bridgeFetch<{ messages?: any[] }>('messages_history', {
               signal: timeout, query: { ...buildTargetQuery(chat.id), before_id: offsetId, limit },
             })
-            : await bridgeFetch<{ messages?: any[] }>('messages', {
+            : await bridgeFetch<{ messages?: any[]; reaction_updates?: Record<string, any> }>('messages', {
               signal: timeout, query: { ...buildTargetQuery(chat.id), limit },
             });
           if (!Array.isArray(res?.messages)) throw new Error('Invalid message list');
@@ -1317,6 +1337,14 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
           const messages = rawMsgs
             .map((r) => mapMessage(r, chat.id, meId))
             .sort((x, y) => x.id - y.id);
+          const reactionUpdates = (res as any)?.reaction_updates || {};
+          messages.forEach((message) => {
+            if (message.reactions?.results?.length) return;
+            const mapped = mapMessageReactions(reactionUpdates[message.id] || reactionUpdates[String(message.id)]);
+            if (mapped?.length) {
+              message.reactions = { canSeeList: false, results: mapped };
+            }
+          });
           await fetchReactionsForMessages(chat.id, messages);
           for (const p of polls) {
             if (p?.summary?.id) {
@@ -1773,6 +1801,7 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       const emojis = [...new Set(reactions.map((r: any) => r.emoticon).filter(Boolean))].slice(-3);
       if (!messageId) return undefined;
       const previous = reactionWrites.get(messageId);
+      bumpReactionWriteEpoch(messageId);
       const request = (previous || Promise.resolve()).catch(() => undefined).then(() =>
         bridgeFetch('emotes', { body: { mid: messageId, emojis }, signal: AbortSignal.timeout?.(12000) }));
       reactionWrites.set(messageId, request);
@@ -1781,9 +1810,16 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
         res = await request;
         if (reactionWrites.get(messageId) !== request) return true;
       } finally {
-        if (reactionWrites.get(messageId) === request) reactionWrites.delete(messageId);
+        if (reactionWrites.get(messageId) === request) {
+          reactionWrites.delete(messageId);
+          bumpReactionWriteEpoch(messageId);
+        }
       }
-      const rows = res?.sets?.[String(messageId)] || [];
+      const sets = res?.sets || {};
+      if (!Object.prototype.hasOwnProperty.call(sets, String(messageId)) && !Object.prototype.hasOwnProperty.call(sets, messageId)) {
+        throw new LiquidApiError('Reaction was not saved', 500, 'REACTION_SAVE_FAILED');
+      }
+      const rows = sets[String(messageId)] ?? sets[messageId] ?? [];
       emitter?.({
         '@type': 'updateMessage',
         chatId: chat.id,
@@ -1794,6 +1830,32 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
             results: mapMessageReactions(rows) || [],
           },
         },
+      });
+      triggerImmediateSync();
+      return true;
+    }
+
+    case 'fetchMessageReactions': {
+      const chat = a0?.chat as ApiChat;
+      const ids = (Array.isArray(a0?.ids) ? a0.ids : []).map((id: number) => Number(id)).filter((id: number) => id > 0);
+      if (!chat?.id || !ids.length) return true;
+      const res = await bridgeFetch<{ sets?: Record<string, any[]> }>('emotes', {
+        body: { ids: ids.slice(0, 100) }, signal: AbortSignal.timeout?.(12000),
+      });
+      const sets = res?.sets || {};
+      ids.forEach((id: number) => {
+        const rows = sets[String(id)] ?? sets[id] ?? [];
+        emitter?.({
+          '@type': 'updateMessage',
+          chatId: chat.id,
+          id,
+          message: {
+            reactions: {
+              canSeeList: false,
+              results: mapMessageReactions(rows) || [],
+            },
+          },
+        });
       });
       return true;
     }
@@ -1873,6 +1935,7 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
         },
       });
       const messages = (res?.messages || []).map((r) => mapMessage(r, chat.id, meId));
+      await fetchReactionsForMessages(chat.id, messages);
       return { messages, users: [], chats: [], userStatusesById: {}, totalCount: res?.next ? undefined : messages.length, nextOffsetId: res?.next || undefined };
     }
 

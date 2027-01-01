@@ -1,5 +1,6 @@
 import { bridgeFetch } from '../../api/liquid/client';
 import { mapMessageReactions } from '../../api/liquid/mappers';
+import { getReactionWriteEpoch, isReactionWritePending } from '../../api/liquid/methods';
 import {
   beginHeavyAnimation, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useUnmountCleanup,
 } from '@teact';
@@ -648,46 +649,55 @@ const MessageList = ({
   const isCurrentLastMessageOwnSent = Boolean(currentLastMessage?.isOutgoing);
 
   useEffect(() => {
-    if (!isActive || isQuickPreview || isRestricted || type !== 'thread' || isAccountFrozen) return;
+    if (isQuickPreview || isRestricted || type !== 'thread' || isAccountFrozen) return;
     const peer = /^\d+$/.test(chatId) && chatId !== currentUserId ? Number(chatId) : 0;
     let disposed = false;
     let busy = false;
     let confirmed = 0;
     const refresh = async () => {
       if (disposed || busy || document.hidden || !navigator.onLine) return;
-      const root = containerRef.current;
-      if (!root || !root.isConnected) return;
-      const bounds = root.getBoundingClientRect();
-      const ids: number[] = [];
+      const messages = selectChatMessages(getGlobal(), chatId) || {};
+      const ids = Object.keys(messages)
+        .map(Number)
+        .filter((id) => {
+          const msg = messages[id];
+          return msg && !msg.content.action && Number.isSafeInteger(id) && id > 0 && !isLocalMessageId(id);
+        })
+        .sort((a, b) => a - b)
+        .slice(-80);
       let visible = 0;
-      const messages = selectChatMessages(getGlobal(), chatId);
-      root.querySelectorAll<HTMLElement>('[data-testid="message"][data-message-id]').forEach((el) => {
-        const id = Number(el.dataset.messageId);
-        const msg = messages?.[id];
-        if (!msg || msg.content.action || !Number.isSafeInteger(id) || id <= 0 || isLocalMessageId(id)) return;
-        const box = el.getBoundingClientRect();
-        if (box.bottom <= bounds.top || box.top >= bounds.bottom || !box.width || !box.height) return;
-        ids.push(id);
-        if (!peer || msg.isOutgoing || !document.hasFocus()) return;
-        const content = el.querySelector('.message-content') || el;
-        const rect = content.getBoundingClientRect();
-        const x = rect.left + rect.width / 2;
-        const y = Math.min(rect.bottom, bounds.bottom) - 6;
-        if (y > Math.max(rect.top, bounds.top) && el.contains(document.elementFromPoint(x, y))) {
-          visible = Math.max(visible, id);
-        }
-      });
+      const root = containerRef.current;
+      if (peer && root?.isConnected && document.hasFocus()) {
+        const bounds = root.getBoundingClientRect();
+        root.querySelectorAll<HTMLElement>('[data-testid="message"][data-message-id]').forEach((el) => {
+          const id = Number(el.dataset.messageId);
+          const msg = messages[id];
+          if (!msg || msg.isOutgoing || !ids.includes(id)) return;
+          const box = el.getBoundingClientRect();
+          if (box.bottom <= bounds.top || box.top >= bounds.bottom || !box.width || !box.height) return;
+          const content = el.querySelector('.message-content') || el;
+          const rect = content.getBoundingClientRect();
+          const x = rect.left + rect.width / 2;
+          const y = Math.min(rect.bottom, bounds.bottom) - 6;
+          if (y > Math.max(rect.top, bounds.top) && el.contains(document.elementFromPoint(x, y))) {
+            visible = Math.max(visible, id);
+          }
+        });
+      }
       if (!peer && !ids.length) return;
+      const epochs = new Map(ids.map((id) => [id, getReactionWriteEpoch(id)]));
       busy = true;
       try {
         if (visible > confirmed) {
-          const result = await bridgeFetch('mark_seen', { body: {
-            chat_type: 'direct', chat_id: peer, message_id: visible,
-          }, signal: AbortSignal.timeout?.(8000) });
-          confirmed = Number(result.seen_message_id || 0);
+          try {
+            const result = await bridgeFetch('mark_seen', { body: {
+              chat_type: 'direct', chat_id: peer, message_id: visible,
+            }, signal: AbortSignal.timeout?.(8000) });
+            confirmed = Number(result.seen_message_id || 0);
+          } catch { /* Read receipts should never block reaction sync. */ }
         }
-        if (disposed) return;
-        const res = await bridgeFetch('emotes', { body: { ids: ids.slice(-100), peer }, signal: AbortSignal.timeout?.(8000) });
+        if (disposed || !ids.length) return;
+        const res = await bridgeFetch('emotes', { body: { ids, peer }, signal: AbortSignal.timeout?.(8000) });
         if (disposed) return;
         if (peer) window.dispatchEvent(new CustomEvent('lc-wall-offer', { detail: { chatId, offer: res.offer } }));
         const current = selectChatMessages(getGlobal(), chatId);
@@ -696,13 +706,13 @@ const MessageList = ({
         ids.forEach((id) => {
           const msg = current?.[id];
           if (!msg) return;
-          const date = Number(res.receipts?.[id]);
+          const date = Number(res.receipts?.[id] ?? res.receipts?.[String(id)]);
           if (peer && msg.isOutgoing && date > 0) {
             last = Math.max(last, id);
             if (msg.readDate !== date) apiUpdate({ '@type': 'updateMessage', chatId, id, message: { readDate: date } });
           }
-          const rows = res.sets?.[id];
-          if (!Array.isArray(rows) || msg.reactions !== messages?.[id]?.reactions) return;
+          const rows = res.sets?.[id] ?? res.sets?.[String(id)];
+          if (!Array.isArray(rows) || isReactionWritePending(id) || getReactionWriteEpoch(id) !== epochs.get(id)) return;
           const results = mapMessageReactions(rows) || [];
           if (JSON.stringify(msg.reactions?.results || []) !== JSON.stringify(results)) {
             apiUpdate({ '@type': 'updateMessage', chatId, id, message: { reactions: { canSeeList: false, results } } });
@@ -714,8 +724,8 @@ const MessageList = ({
       } catch { /* Retry on the next visible tick, preserving current state. */ }
       finally { busy = false; }
     };
-    const first = window.setTimeout(refresh, 500);
-    const timer = window.setInterval(refresh, 3500);
+    const first = window.setTimeout(refresh, 400);
+    const timer = window.setInterval(refresh, 2500);
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
     document.addEventListener('visibilitychange', refresh);
@@ -727,7 +737,7 @@ const MessageList = ({
       window.removeEventListener('online', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [isActive, isRestricted, isQuickPreview, chatId, threadId, type, currentUserId, isAccountFrozen]);
+  }, [isRestricted, isQuickPreview, chatId, threadId, type, currentUserId, isAccountFrozen]);
 
   useInterval(() => {
     if (!messageIds || !messagesById || type === 'scheduled' || !isActive) {

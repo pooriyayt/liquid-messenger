@@ -2704,6 +2704,8 @@ switch ($action) {
                 unset($msg);
 
                 $reactionUpdates = $reactionIds ? loadReactionUpdates($conn, $reactionIds, $userId) : [];
+                lc_attach_message_reactions($conn, $messages, $userId);
+                lc_attach_message_reactions($conn, $updates, $userId);
                 $activity = $isSaved ? [] : loadTypingActivity($conn, 'direct', $userId, $userId, $otherUserId);
 
                 echo json_encode([
@@ -2839,6 +2841,8 @@ switch ($action) {
                 unset($msg);
 
                 $reactionUpdates = $reactionIds ? loadReactionUpdates($conn, $reactionIds, $userId) : [];
+                lc_attach_message_reactions($conn, $messages, $userId);
+                lc_attach_message_reactions($conn, $updates, $userId);
                 $activity = loadTypingActivity($conn, 'group', $groupId, $userId);
 
                 echo json_encode([
@@ -2974,6 +2978,8 @@ switch ($action) {
                     unset($msg);
 
                     $reactionUpdates = $reactionIds ? loadReactionUpdates($conn, $reactionIds, $userId) : [];
+                    lc_attach_message_reactions($conn, $messages, $userId);
+                    lc_attach_message_reactions($conn, $updates, $userId);
 
                     echo json_encode([
                         'success' => true,
@@ -3257,6 +3263,8 @@ switch ($action) {
             }
             unset($msg);
         }
+
+        lc_attach_message_reactions($conn, $messages, $userId);
 
         echo json_encode([
             'success' => true,

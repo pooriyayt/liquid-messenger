@@ -1833,22 +1833,26 @@ function ensureReactionSchema($conn, $force = false) {
     if (!$conn || !($conn instanceof mysqli)) {
         return;
     }
-    $conn->query(
-        "CREATE TABLE IF NOT EXISTS `message_reactions` (
-            `reaction_id` int(11) NOT NULL AUTO_INCREMENT,
-            `message_id` int(11) NOT NULL,
-            `user_id` int(11) NOT NULL,
-            `reaction` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
-            `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (`reaction_id`),
-            UNIQUE KEY `message_user_reaction` (`message_id`, `user_id`, `reaction`),
-            KEY `message_id` (`message_id`),
-            KEY `user_id` (`user_id`),
-            CONSTRAINT `message_reactions_ibfk_1` FOREIGN KEY (`message_id`) REFERENCES `messages` (`message_id`) ON DELETE CASCADE,
-            CONSTRAINT `message_reactions_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
-    );
-    $result = $conn->query("SHOW INDEX FROM message_reactions");
+    try {
+        $conn->query(
+            "CREATE TABLE IF NOT EXISTS `message_reactions` (
+                `reaction_id` int(11) NOT NULL AUTO_INCREMENT,
+                `message_id` int(11) NOT NULL,
+                `user_id` int(11) NOT NULL,
+                `reaction` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+                `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`reaction_id`),
+                UNIQUE KEY `message_user_reaction` (`message_id`, `user_id`, `reaction`),
+                KEY `message_id` (`message_id`),
+                KEY `user_id` (`user_id`),
+                CONSTRAINT `message_reactions_ibfk_1` FOREIGN KEY (`message_id`) REFERENCES `messages` (`message_id`) ON DELETE CASCADE,
+                CONSTRAINT `message_reactions_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+        );
+        $result = $conn->query("SHOW INDEX FROM message_reactions");
+    } catch (Throwable $_) {
+        return;
+    }
     if (!$result) {
         return;
     }
@@ -1878,28 +1882,89 @@ function ensureReactionSchema($conn, $force = false) {
         }
     }
     if (!$hasDesiredUnique) {
-        if (isset($indexes['message_user_reaction']) && $indexes['message_user_reaction']['columns'] !== ['message_id', 'user_id', 'reaction']) {
-            $conn->query("ALTER TABLE message_reactions DROP INDEX `message_user_reaction`");
-        }
-        foreach ($indexes as $name => $info) {
-            if ($name === 'PRIMARY' || !$info['unique']) {
-                continue;
+        try {
+            if (isset($indexes['message_user_reaction']) && $indexes['message_user_reaction']['columns'] !== ['message_id', 'user_id', 'reaction']) {
+                $conn->query("ALTER TABLE message_reactions DROP INDEX `message_user_reaction`");
             }
-            $columns = $info['columns'];
-            if ($columns === ['message_id'] || $columns === ['message_id', 'user_id'] || $columns === ['message_id', 'reaction']) {
-                $conn->query("ALTER TABLE message_reactions DROP INDEX `{$name}`");
+            foreach ($indexes as $name => $info) {
+                if ($name === 'PRIMARY' || !$info['unique']) {
+                    continue;
+                }
+                $columns = $info['columns'];
+                if ($columns === ['message_id'] || $columns === ['message_id', 'user_id'] || $columns === ['message_id', 'reaction']) {
+                    $conn->query("ALTER TABLE message_reactions DROP INDEX `{$name}`");
+                }
             }
+            $conn->query(
+                "ALTER TABLE message_reactions ADD UNIQUE KEY `message_user_reaction` (`message_id`, `user_id`, `reaction`)"
+            );
+        } catch (Throwable $_) {
+            // Shared hosts may deny ALTER; reactions must still save.
         }
-        $conn->query(
-            "ALTER TABLE message_reactions ADD UNIQUE KEY `message_user_reaction` (`message_id`, `user_id`, `reaction`)"
-        );
     }
-    if (!isset($indexes['message_id']) && !isset($indexes['message_id_2'])) {
-        $conn->query("ALTER TABLE message_reactions ADD KEY `message_id` (`message_id`)");
+    try {
+        if (!isset($indexes['message_id']) && !isset($indexes['message_id_2'])) {
+            $conn->query("ALTER TABLE message_reactions ADD KEY `message_id` (`message_id`)");
+        }
+        if (!isset($indexes['user_id']) && !isset($indexes['user_id_2'])) {
+            $conn->query("ALTER TABLE message_reactions ADD KEY `user_id` (`user_id`)");
+        }
+    } catch (Throwable $_) {
+        // Index maintenance is optional on restricted hosts.
     }
-    if (!isset($indexes['user_id']) && !isset($indexes['user_id_2'])) {
-        $conn->query("ALTER TABLE message_reactions ADD KEY `user_id` (`user_id`)");
+}
+
+function lc_attach_message_reactions($conn, array &$messages, $userId) {
+    if (!$conn || !$messages) {
+        return;
     }
+    $ids = [];
+    foreach ($messages as $msg) {
+        $id = (int) ($msg['message_id'] ?? 0);
+        if ($id > 0) {
+            $ids[$id] = true;
+        }
+    }
+    $ids = array_keys($ids);
+    if (!$ids) {
+        return;
+    }
+    ensureReactionSchema($conn);
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $types = 'ii' . str_repeat('i', count($ids));
+    $params = array_merge([(int) $userId, (int) $userId], $ids);
+    $stmt = $conn->prepare(
+        "SELECT message_id, reaction, COUNT(*) AS n,
+                MAX(user_id = ?) AS mine,
+                MIN(IF(user_id = ?, reaction_id, NULL)) AS chosen
+         FROM message_reactions
+         WHERE message_id IN ($placeholders)
+         GROUP BY message_id, reaction"
+    );
+    if (!$stmt) {
+        return;
+    }
+    $stmt->bind_param($types, ...$params);
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $sets = [];
+    while ($row = $result->fetch_assoc()) {
+        $messageId = (int) $row['message_id'];
+        $sets[$messageId][] = [
+            'emoji' => $row['reaction'],
+            'reaction' => $row['reaction'],
+            'n' => (int) $row['n'],
+            'count' => (int) $row['n'],
+            'mine' => (int) $row['mine'],
+            'chosen' => $row['chosen'] !== null ? (int) $row['chosen'] : null,
+        ];
+    }
+    $stmt->close();
+    foreach ($messages as &$msg) {
+        $messageId = (int) ($msg['message_id'] ?? 0);
+        $msg['reactions'] = $sets[$messageId] ?? [];
+    }
+    unset($msg);
 }
 
 function getDirectChatPair($userId, $otherUserId) {

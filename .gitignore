@@ -111,6 +111,7 @@ id_ecdsa
 !/includes/database.sql
 !/includes/schema.sql
 !/LiquidChat-A-Migration*.sql
+!/LiquidChat-Reactions-Multi-Fix.sql
 !**/migrations/*.sql
 *.sql.*
 *.7z

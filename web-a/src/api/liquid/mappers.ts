@@ -559,7 +559,15 @@ function extractFileName(url: string, meta: Record<string, any>, fallback: strin
   return url.split('/').pop()?.split('?')[0]?.replace(/^\d+_[0-9a-f]+_/i, '') || fallback;
 }
 
-export function mapMessageReactions(rows?: any[]): ApiReactionCount[] | undefined {
+export function mapMessageReactions(rows?: any): ApiReactionCount[] | undefined {
+  if (rows && !Array.isArray(rows) && rows.counts && typeof rows.counts === 'object') {
+    const mine = new Set((Array.isArray(rows.mine) ? rows.mine : []).map((emoji: string) => String(emoji)));
+    rows = Object.entries(rows.counts).map(([emoji, count]) => ({
+      emoji,
+      n: count,
+      mine: mine.has(emoji) ? 1 : 0,
+    }));
+  }
   if (!Array.isArray(rows) || !rows.length) return undefined;
   return rows.map((r) => ({
     chosenOrder: Number(r.mine) ? Number(r.chosen || 0) : undefined,

@@ -316,15 +316,33 @@ function handleEvent(ev: any, currentUserId: number) {
     return;
   }
 
-  if ((evType === 'reaction_add' || evType === 'reaction_remove' || evType === 'reaction') && chatId && payload.message_id) {
-    void bridgeFetch<{ sets?: Record<string, any[]> }>('emotes', {
-      body: { ids: [Number(payload.message_id)] },
-    }).then((res) => {
-      const rows = res?.sets?.[String(payload.message_id)] || [];
+  if (evType === 'reaction_add' || evType === 'reaction_remove' || evType === 'reaction') {
+    const reactionChatId = chatId
+      || (Number(ev.conversation_id) > 0 ? userPeerId(ev.conversation_id) : undefined);
+    const messageId = Number(payload.message_id || 0);
+    if (!reactionChatId || !messageId) return;
+    if (Array.isArray(payload.reactions)) {
       emitUpdate?.({
         '@type': 'updateMessage',
-        chatId,
-        id: Number(payload.message_id),
+        chatId: reactionChatId,
+        id: messageId,
+        message: {
+          reactions: {
+            canSeeList: false,
+            results: mapMessageReactions(payload.reactions) || [],
+          },
+        },
+      });
+    }
+    void bridgeFetch<{ sets?: Record<string, any[]> }>('emotes', {
+      body: { ids: [messageId] },
+    }).then((res) => {
+      const rows = res?.sets?.[String(messageId)] ?? res?.sets?.[messageId];
+      if (!Array.isArray(rows)) return;
+      emitUpdate?.({
+        '@type': 'updateMessage',
+        chatId: reactionChatId,
+        id: messageId,
         message: {
           reactions: {
             canSeeList: false,
