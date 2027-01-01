@@ -458,6 +458,7 @@ export interface ApiWebPageEmpty {
 }
 
 export interface ApiWebPageFull {
+  previewImage?: string;
   mediaType: 'webpage';
   webpageType: 'full';
   id: string;
@@ -779,6 +780,7 @@ export interface ApiComposedMessageWithAI {
 }
 
 export type MediaContent = {
+  noWebPage?: boolean;
   text?: ApiFormattedTextWithEmojiOnlyCount;
   richMessage?: ApiRichMessage;
   photo?: ApiPhoto;

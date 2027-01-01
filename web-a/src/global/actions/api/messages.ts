@@ -259,7 +259,7 @@ const audioForwardTokens = new Map<number, symbol>();
 // Latest preview request per thread, so a slower older response can't overwrite a newer one or a clear
 const webPagePreviewTokens = new Map<string, symbol>();
 
-const runDebouncedForMarkRead = debounce((cb) => cb(), 500, false);
+const pendingRead = new Map<string, { id: number; timer: number }>();
 
 addActionHandler('loadViewportMessages', (global, actions, payload): ActionReturnType => {
   const {
@@ -312,7 +312,7 @@ addActionHandler('loadViewportMessages', (global, actions, payload): ActionRetur
       global = safeReplaceViewportIds(global, chatId, threadId, newViewportIds, tabId);
     }
 
-    if (!areAllLocal) {
+    if (!areAllLocal || (shouldForceRender && forceLastSlice)) {
       onTickEnd(() => {
         void loadViewportMessages(
           global, chat, threadId, offsetId, LoadMoreDirection.Around, isOutlying, isBudgetPreload, onLoaded, tabId,
@@ -1820,11 +1820,19 @@ addActionHandler('markMessageListRead', (global, actions, payload): ActionReturn
     return undefined;
   }
 
-  runDebouncedForMarkRead(() => {
-    void callApi('markMessageListRead', {
-      chat, threadId, maxId,
-    });
-  });
+  if (payload.sourceChatId && payload.sourceChatId !== chatId) return undefined;
+  const key = `${chatId}:${threadId}`;
+  const previous = pendingRead.get(key);
+  if (previous) {
+    previous.id = Math.max(previous.id, maxId);
+  } else {
+    const timer = window.setTimeout(() => {
+      const pending = pendingRead.get(key);
+      pendingRead.delete(key);
+      if (pending) void callApi('markMessageListRead', { chat, threadId, maxId: pending.id });
+    }, 180);
+    pendingRead.set(key, { id: maxId, timer });
+  }
 
   if (chatId === SERVICE_NOTIFICATIONS_USER_ID) {
     global = {
@@ -2563,6 +2571,11 @@ async function loadViewportMessages<T extends GlobalState>(
     }
   }
 
+  // Liquid returns the latest slice when the saved cursor is missing or deleted.
+  if (direction === LoadMoreDirection.Around && offsetId && ids.length && !ids.includes(offsetId)) {
+    isOutlying = false;
+    offsetId = undefined;
+  }
   global = addChatMessagesById(global, chatId, byId);
   global = isOutlying
     ? updateOutlyingLists(global, chatId, threadId, ids)

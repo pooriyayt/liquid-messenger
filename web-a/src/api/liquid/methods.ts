@@ -1,3 +1,4 @@
+import { getPreview, previewUrl } from './preview';
 import { confirmRecording } from '../../util/speech/voiceDraft';
 import { registerDirectMediaUrl } from './mediaMap';
 // Full Liquid Chat PHP/MySQL implementation of Telegram Web A's callApi methods.
@@ -113,7 +114,7 @@ const FALLBACK_AVAILABLE_REACTIONS: ApiAvailableReaction[] = AVAILABLE_REACTION_
       appearAnimation: sticker,
       selectAnimation: sticker,
       centerIcon: sticker,
-      aroundAnimation: sticker,
+      // The regular Telemoji is the center icon, not a second oversized effect.
     } : {}),
   };
 });
@@ -240,7 +241,7 @@ async function fetchReactionsForMessages(chatId: string, messages: ApiMessage[])
   if (!ids.length) return;
   try {
     const res = await bridgeFetch<{ sets?: Record<string, any[]> }>('emotes', {
-      body: { ids },
+      body: { ids }, signal: AbortSignal.timeout?.(4500),
     });
     const sets = res?.sets || {};
     messages.forEach((m) => {
@@ -603,6 +604,18 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
   const a1 = args[1];
 
   switch (name) {
+    case 'fetchWebPagePreview':
+    case 'fetchWebPage': {
+      const url = previewUrl(a0?.url || a0?.text?.text, a0?.text?.entities);
+      if (!url) return undefined;
+      const preview = await getPreview(url);
+      const host = new URL(url).hostname;
+      return {
+        mediaType: 'webpage', webpageType: 'full', id: 'lc:' + url, url, displayUrl: host, hash: 0,
+        siteName: host, title: preview.title || host, description: preview.description || preview.title || url,
+        previewImage: preview.image,
+      };
+    }
     // ───────── Lifecycle / Session ─────────
     case 'destroy': {
       window.clearTimeout(retrySession);
@@ -1276,59 +1289,60 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       const addOffset = Number(a0?.addOffset || 0);
       // Use latest messages endpoint for initial/around loads; only paginate older history when explicitly going backwards
       const useHistory = offsetId > 0 && addOffset >= -1;
-      try {
-        const res = chat.isForum
-          ? await bridgeFetch('manage', { body: {
-            op: 'topics', cmd: 'history', group: parsePeerId(chat.id).id, topicId: a0.threadId ?? -1,
-            before: useHistory ? offsetId : 0, limit,
-          } })
-          : useHistory
-          ? await bridgeFetch<{ messages?: any[] }>('messages_history', {
-            query: { ...buildTargetQuery(chat.id), before_id: offsetId, limit },
-          })
-          : await bridgeFetch<{ messages?: any[] }>('messages', {
-            query: { ...buildTargetQuery(chat.id), limit },
-          });
-        const rawMsgs = Array.isArray(res?.messages) ? res.messages : [];
-        const polls = rawMsgs.map((r) => extractPollFromRow(r, meId)).filter(Boolean);
-        const messages = rawMsgs
-          .map((r) => mapMessage(r, chat.id, meId))
-          .sort((x, y) => x.id - y.id);
-        await fetchReactionsForMessages(chat.id, messages);
-        for (const p of polls) {
-          if (p?.summary?.id) {
-            emitter?.({
-              '@type': 'updateMessagePoll',
-              pollId: String(p.summary.id),
-              pollUpdate: p,
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const timeout = AbortSignal.timeout?.(18000);
+          const res = chat.isForum
+            ? await bridgeFetch('manage', { signal: timeout, body: {
+              op: 'topics', cmd: 'history', group: parsePeerId(chat.id).id, topicId: a0.threadId ?? -1,
+              before: useHistory ? offsetId : 0, limit,
+            } })
+            : useHistory
+            ? await bridgeFetch<{ messages?: any[] }>('messages_history', {
+              signal: timeout, query: { ...buildTargetQuery(chat.id), before_id: offsetId, limit },
+            })
+            : await bridgeFetch<{ messages?: any[] }>('messages', {
+              signal: timeout, query: { ...buildTargetQuery(chat.id), limit },
             });
+          if (!Array.isArray(res?.messages)) throw new Error('Invalid message list');
+          const rawMsgs: any[] = res.messages;
+          if (parsePeerId(chat.id).kind === 'direct' && chat.id !== String(meId)) {
+            const lastRead = rawMsgs.reduce((max, row) => Number(row.sender_id) === meId && row.read_at
+              ? Math.max(max, Number(row.message_id)) : max, 0);
+            if (lastRead) emitter?.({ '@type': 'updateThreadReadState', chatId: chat.id,
+              threadId: MAIN_THREAD_ID, readState: { lastReadOutboxMessageId: lastRead } });
           }
+          const polls = rawMsgs.map((r) => extractPollFromRow(r, meId)).filter(Boolean);
+          const messages = rawMsgs
+            .map((r) => mapMessage(r, chat.id, meId))
+            .sort((x, y) => x.id - y.id);
+          await fetchReactionsForMessages(chat.id, messages);
+          for (const p of polls) {
+            if (p?.summary?.id) {
+              emitter?.({
+                '@type': 'updateMessagePoll',
+                pollId: String(p.summary.id),
+                pollUpdate: p,
+              });
+            }
+          }
+          return {
+            messages,
+            count: messages.length,
+            users: [],
+            chats: [],
+            topics: [],
+            userStatusesById: {},
+            polls,
+            webPages: [],
+          };
+        } catch (err: any) {
+          if (err?.status === 401 || err?.code === 'SESSION_CHANGED') throw err;
+          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
         }
-        return {
-          messages,
-          count: messages.length,
-          users: [],
-          chats: [],
-          topics: [],
-          userStatusesById: {},
-          polls,
-          webPages: [],
-        };
-      } catch (err: any) {
-        if (err?.status === 401 || err?.code === 'SESSION_CHANGED') {
-          throw err;
-        }
-        return {
-          messages: [],
-          count: 0,
-          users: [],
-          chats: [],
-          topics: [],
-          userStatusesById: {},
-          polls: [],
-          webPages: [],
-        };
       }
+      // A transport error is not an empty conversation.
+      return undefined;
     }
 
     case 'sendMessageLocal': {
@@ -1353,6 +1367,7 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
           gif: params.gif,
         },
       );
+      if (params.noWebPage) localMsg.content.noWebPage = true;
       if (topicId && topicId > 1) localMsg.replyInfo = {
         type: 'message', isForumTopic: true, replyToMsgId: replyToId || topicId, replyToTopId: topicId,
       };
@@ -1455,7 +1470,8 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
             todo: todoEnvelope ? { mediaType: 'todo', todo: todoEnvelope.todo, completions: [] } : undefined,
           },
         );
-        if (topicId && topicId > 1) localMsg.replyInfo = {
+        if (params.noWebPage) localMsg.content.noWebPage = true;
+      if (topicId && topicId > 1) localMsg.replyInfo = {
           type: 'message', isForumTopic: true, replyToMsgId: replyToId || topicId, replyToTopId: topicId,
         };
         emitter?.({
@@ -1599,7 +1615,8 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
           localMessageId,
           clientMsgId,
           messageType: 'text',
-          text: serialized.wireText,
+          text: params.noWebPage ? JSON.stringify({ lc_fmt: 1, text: serialized.previewText,
+            entities: serialized.entities, richMessage: serialized.richMessage, noWebPage: true }) : serialized.wireText,
           topicId, replyToId,
         });
       }
@@ -1682,19 +1699,29 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       return true;
     }
 
+    case 'fetchOutboxReadDate': {
+      const { chat, messageId } = a0;
+      if (!chat?.id || !messageId) return undefined;
+      return bridgeFetch('mark_seen', {
+        body: { ...buildTargetQuery(chat.id), message_id: messageId, read_receipt_only: true },
+      });
+    }
     case 'markMessageListRead':
     case 'markMessagesRead': {
       const chat = a0?.chat as ApiChat;
       const maxId = Number(a0?.maxId || a0?.messageId || 0);
-      if (chat?.id) {
-        await bridgeFetch('mark_seen', {
-          body: {
-            ...buildTargetBody(chat.id),
-            last_seen_message_id: maxId || undefined,
-          },
-        }).catch(() => undefined);
+      if (!chat?.id || !Number.isSafeInteger(maxId) || maxId <= 0) return false;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const result = await bridgeFetch<{ success: boolean }>('mark_seen', {
+            body: { ...buildTargetQuery(chat.id), message_id: maxId },
+          });
+          return result.success;
+        } catch {
+          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+        }
       }
-      return true;
+      return false;
     }
 
     case 'pinMessage': {

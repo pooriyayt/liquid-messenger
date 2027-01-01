@@ -18,6 +18,8 @@ import type {
   PrivacyVisibility,
 } from '../types';
 
+import { ApiMessageEntityTypes } from '../types';
+import { previewUrl } from './preview';
 import { CHANNEL_ID_BASE } from '../../config';
 import { getServerTimeOffset } from './client';
 import { registerAvatarUrls, registerMediaUrl } from './mediaMap';
@@ -567,6 +569,7 @@ export function mapMessageReactions(rows?: any[]): ApiReactionCount[] | undefine
 }
 
 export function mapTextEnvelope(rawText: string): {
+  noWebPage?: boolean;
   text?: { text: string; entities?: ApiMessageEntity[]; emojiOnlyCount?: number };
   richMessage?: ApiRichMessage;
 } {
@@ -585,6 +588,7 @@ export function mapTextEnvelope(rawText: string): {
           : undefined;
         const emojiOnlyCount = !entities?.length && !richMessage ? countEmojiOnly(text) : undefined;
         return {
+          noWebPage: parsed.noWebPage === true,
           ...(text ? { text: { text, entities, emojiOnlyCount } } : {}),
           ...(richMessage ? { richMessage } : {}),
         };
@@ -713,7 +717,22 @@ export function mapMessage(row: any, chatId: string, currentUserId: number): Api
     }
   } else if (msgType === 'text' || !fileUrl) {
     const env = mapTextEnvelope(rawText);
-    if (env.text) content.text = env.text;
+    if (env.noWebPage) content.noWebPage = true;
+    if (env.text) {
+      content.text = env.text;
+      if (!env.richMessage && !env.text.entities?.length) {
+        const entities: ApiMessageEntity[] = [];
+        const pattern = /(?:^|[\s(<«])((?:https?:\/\/|www\.)[^\s<>"']+|(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:[/?#][^\s<>"']*)?)/gi;
+        for (const match of env.text.text.matchAll(pattern)) {
+          const token = match[1].replace(/[.,،؛!?؟»]+$/, '');
+          const url = previewUrl(token);
+          if (!url) continue;
+          entities.push({ type: ApiMessageEntityTypes.TextUrl, url,
+            offset: match.index! + match[0].length - match[1].length, length: token.length });
+        }
+        if (entities.length) content.text.entities = entities;
+      }
+    }
     if (env.richMessage) content.richMessage = env.richMessage;
   } else {
     const { caption, entities, meta } = parseMediaMeta(rawText);
@@ -802,6 +821,7 @@ export function mapMessage(row: any, chatId: string, currentUserId: number): Api
     isOutgoing,
     senderId: senderId > 0 ? userPeerId(senderId) : undefined,
     date: dateUnix,
+    readDate: isOutgoing && row.read_at_unix ? Number(row.read_at_unix) : undefined,
     isEdited: Boolean(row.edited_at),
     editDate: row.edited_at ? parseDbTimestamp(row.edited_at) : undefined,
     content,

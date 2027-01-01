@@ -70,7 +70,7 @@ const Reactions = ({
   const lang = useLang();
 
   const { results, areTags, recentReactions } = message.reactions!;
-  const withServiceReactions = Boolean(message.areReactionsPossible && message.reactions);
+  const withServiceReactions = Boolean(message.content.action && message.reactions);
 
   const totalCount = useMemo(() => (
     results.reduce((acc, reaction) => acc + reaction.count, 0)

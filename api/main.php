@@ -2223,6 +2223,18 @@ switch ($action) {
             exit;
         }
 
+        // Only the original sender may request this direct message's first read time.
+        if (!empty($data['read_receipt_only'])) {
+            $receipt = $conn->prepare("SELECT UNIX_TIMESTAMP(read_at) AS seen_ts FROM messages
+                WHERE message_id = ? AND sender_id = ? AND receiver_id = ?
+                AND group_id IS NULL AND (channel_id IS NULL OR channel_id = 0) AND is_deleted = 0 AND read_at IS NOT NULL");
+            $receipt->bind_param("iii", $requestedMessageId, $userId, $chatId);
+            $receipt->execute();
+            $row = $receipt->get_result()->fetch_assoc();
+            echo json_encode(['success' => true, 'date' => (int)($row['seen_ts'] ?? 0)]);
+            exit;
+        }
+
         $maxSeenMessageId = 0;
         $peerUserId = null;
         $storeType = $chatType;
@@ -2273,7 +2285,7 @@ switch ($action) {
                 "SELECT MAX(message_id) AS max_id
                  FROM messages
                  WHERE group_id IS NULL
-                   AND channel_id IS NULL
+                   AND (channel_id IS NULL OR channel_id = 0)
                    AND is_deleted = 0
                    AND sender_id = ?
                    AND receiver_id = ?
@@ -2310,7 +2322,7 @@ switch ($action) {
                 "INSERT INTO conversation_reads (user_id, chat_type, chat_id, last_seen_message_id, seen_at, created_at)
                  VALUES (?, ?, ?, ?, NOW(), NOW())
                  ON DUPLICATE KEY UPDATE
-                    last_seen_message_id = VALUES(last_seen_message_id),
+                    last_seen_message_id = GREATEST(COALESCE(last_seen_message_id, 0), VALUES(last_seen_message_id)),
                     seen_at = NOW()"
             );
             $upsertStmt->bind_param("isii", $userId, $storeType, $chatId, $nextSeenId);
@@ -2324,17 +2336,18 @@ switch ($action) {
                 "UPDATE messages
                  SET read_at = NOW()
                  WHERE group_id IS NULL
-                   AND channel_id IS NULL
+                   AND (channel_id IS NULL OR channel_id = 0)
                    AND sender_id = ?
                    AND receiver_id = ?
                    AND message_id <= ?
-                   AND read_at IS NULL"
+                   AND is_deleted = 0 AND read_at IS NULL"
             );
             $readStmt->bind_param("iii", $peerUserId, $userId, $maxSeenMessageId);
             $readStmt->execute();
             if ($readStmt->affected_rows > 0) {
                 $payload = [
                     'message_id' => $maxSeenMessageId,
+                    'chat_id' => $userId,
                     'delivered_at' => null,
                     'read_at' => date('Y-m-d H:i:s'),
                     'chat_type' => 'direct'

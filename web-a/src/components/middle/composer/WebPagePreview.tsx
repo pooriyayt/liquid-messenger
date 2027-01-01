@@ -91,7 +91,8 @@ const WebPagePreview = ({
   const previewMedia = getWebPagePhoto(renderingWebPage) || getWebPageVideo(renderingWebPage)
     || getWebPageAudio(renderingWebPage) || getWebPageDocument(renderingWebPage);
   const previewMediaHash = previewMedia && getMediaHash(previewMedia, 'pictogram');
-  const previewMediaUrl = useMedia(previewMediaHash);
+  const previewMediaUrl = useMedia(previewMediaHash)
+    || (renderingWebPage?.webpageType === 'full' ? renderingWebPage.previewImage : undefined);
 
   const { shouldRender: shouldRenderPreviewMedia, ref: previewMediaRef } = useShowTransition<HTMLImageElement>({
     isOpen: Boolean(previewMediaUrl),

@@ -52,8 +52,8 @@ export default function useMessageObservers({
     rootRef: containerRef,
     throttleMs: INTERSECTION_THROTTLE_FOR_READING,
     threshold: 0,
-    // `memoFirstUnreadIdRef` is set after the first render, firing callback before that can skip some entries, like the last message
-    shouldSkipFirst: true,
+    // The first visible batch can be the only notification for a short conversation.
+    shouldSkipFirst: false,
   }, (entries) => {
     if (type !== 'thread' || isBackgroundModeActive()) {
       return;
@@ -88,7 +88,7 @@ export default function useMessageObservers({
 
       newVisibleViewportIds.push(messageId);
 
-      if (messageId > maxId) {
+      if (!dataset.outgoing && messageId > maxId) {
         maxId = messageId;
       }
 
@@ -114,8 +114,8 @@ export default function useMessageObservers({
       .sort((a, b) => a - b);
 
     if (!isQuickPreview) {
-      if (memoFirstUnreadIdRef.current && maxId && maxId >= memoFirstUnreadIdRef.current) {
-        markMessageListRead({ maxId });
+      if (!document.hidden && maxId && (!memoFirstUnreadIdRef.current || maxId >= memoFirstUnreadIdRef.current)) {
+        markMessageListRead({ maxId, sourceChatId: chatId });
       }
 
       if (mentionIds.length) {

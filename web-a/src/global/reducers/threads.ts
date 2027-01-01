@@ -94,6 +94,10 @@ export function updateThreadReadState<T extends GlobalState>(
     ...currentThread.readState,
     ...threadUpdate,
   };
+  const previousOutbox = currentThread.readState?.lastReadOutboxMessageId;
+  if (previousOutbox && updated.lastReadOutboxMessageId && updated.lastReadOutboxMessageId < previousOutbox) {
+    updated.lastReadOutboxMessageId = previousOutbox;
+  }
 
   return updateMessageStore(global, chatId, {
     threadsById: {

@@ -829,6 +829,7 @@ export interface ActionPayloads {
     chatId: string;
   } & WithTabId;
   markMessageListRead: {
+    sourceChatId?: string;
     maxId: number;
   } & WithTabId;
   markMessagesRead: {

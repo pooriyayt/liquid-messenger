@@ -16,9 +16,9 @@ import useAsync from './useAsync';
 import useLang from './useLang';
 import useMedia from './useMedia';
 
-import telegramLogoPath from '../assets/telegram-logo-filled.svg';
+import liquidChatArtwork from '../assets/liquid-media.png';
 
-const LOGO_DIMENSIONS = { width: 200, height: 200 };
+const LOGO_DIMENSIONS = { width: 512, height: 512 };
 const MINIMAL_SIZE = 115; // spec says 100, but on Chrome 93 it's not showing
 
 // TODO Add support for video in future
@@ -30,7 +30,7 @@ const useMessageMediaMetadata = (
   const { audio, voice } = message ? getMessageContent(message) : {} satisfies MediaContent;
   const title = audio ? (audio.title || audio.fileName) : voice ? lang('AttachAudio') : '';
   const artist = audio?.performer || (sender && getPeerTitle(lang, sender));
-  const album = (chat && getChatTitle(lang, chat)) || 'Telegram';
+  const album = (chat && getChatTitle(lang, chat)) || 'Liquid Chat';
 
   const audioCoverHash = (audio && getAudioHasCover(audio) && getMediaHash(audio, 'pictogram'));
   const avatarHash = sender && getChatAvatarHash(sender, 'big');
@@ -42,7 +42,7 @@ const useMessageMediaMetadata = (
   }, [audio, media, voice]);
   const { result: url } = useAsync(() => (
     makeGoodArtwork(media, size)
-  ), [media, size], telegramLogoPath);
+  ), [media, size], liquidChatArtwork);
   return useMemo(() => {
     return buildMediaMetadata({
       title,
@@ -54,7 +54,7 @@ const useMessageMediaMetadata = (
 };
 
 function makeGoodArtwork(url?: string, size?: { width: number; height: number }): Promise<string> {
-  if (!url) return Promise.resolve(telegramLogoPath);
+  if (!url) return Promise.resolve(liquidChatArtwork);
   if (!size) return resizeImage(url, MINIMAL_SIZE, MINIMAL_SIZE);
   const min = Math.min(size.width, size.height);
   if (min < MINIMAL_SIZE) {

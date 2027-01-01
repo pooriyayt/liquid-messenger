@@ -118,7 +118,8 @@ const ReactionAnimatedEmoji = ({
   const shouldPlayEffect = Boolean(
     withEffects && activeReaction && (isCustom || mediaDataCenterIcon) && mediaDataEffect,
   );
-  const shouldPlayCenter = isIntersecting && ((shouldPlayEffect && !withEffectOnly) || shouldLoop);
+  const playLocalEmoji = reaction.type === 'emoji' && Boolean(activeReaction && mediaDataCenterIcon && withEffects);
+  const shouldPlayCenter = isIntersecting && (((shouldPlayEffect || playLocalEmoji) && !withEffectOnly) || shouldLoop);
   const {
     shouldRender: shouldRenderEffect,
     transitionClassNames: animationClassNames,
@@ -173,16 +174,19 @@ const ReactionAnimatedEmoji = ({
         <AnimatedSticker
           key={`${centerIconId}-${size}`}
           className={buildClassName(styles.animatedIcon, centerAnimationClassNames)}
-          size={roundToNearestEven(size * CENTER_ICON_MULTIPLIER)}
+          size={roundToNearestEven(size * (reaction.type === 'emoji' ? 1.15 : CENTER_ICON_MULTIPLIER))}
           tgsUrl={mediaDataCenterIcon}
           play={isIntersecting && !shouldPause}
           noLoop={!shouldLoop}
           onLoad={markAnimationLoaded}
-          onEnded={unmarkAnimationLoaded}
+          onEnded={() => {
+            unmarkAnimationLoaded();
+            if (playLocalEmoji) handleEnded();
+          }}
           forceAlways
         />
       )}
-      {shouldRenderEffect && (
+      {shouldRenderEffect && reaction.type !== 'emoji' && (
         <>
           <AnimatedSticker
             key={`${effectId}-${effectSize}`}

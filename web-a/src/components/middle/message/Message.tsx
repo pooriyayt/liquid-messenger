@@ -1,3 +1,4 @@
+import { previewUrl } from '../../../api/liquid/preview';
 import splitEmoji from '../../../util/emoji/splitEmoji';
 import TimedTranscript from './TimedTranscript';
 import LinkCard from './LinkCard';
@@ -1205,12 +1206,14 @@ const Message = ({
   function renderMessageText() {
     if (!textMessage) return undefined;
 
+    const link = !forcedText && !forcedRichMessage && !textMessage.content.webPage && !textMessage.content.noWebPage
+      && previewUrl(text?.text, text?.entities);
     if (textMessage.content.richMessage) {
       const isAtBubbleTop = !hasMessageMedia(textMessage) && !webPage && !asForwarded && !hasSubheader
         && !shouldRenderSenderName();
 
       return (
-        <MessageRichText
+        <><MessageRichText
           message={textMessage}
           forcedRichMessage={forcedRichMessage}
           focusedQuote={quoteToHighlight}
@@ -1228,7 +1231,7 @@ const Message = ({
           observeIntersectionForLoading={observeIntersectionForLoading}
           observeIntersectionForPlaying={observeIntersectionForPlaying}
           threadId={threadId}
-        />
+        />{link && <LinkCard key={link} url={link} />}</>
       );
     }
 
@@ -1239,7 +1242,6 @@ const Message = ({
           onError={(e) => { e.currentTarget.hidden = true; e.currentTarget.parentElement!.append(text.text); }} /></span>;
       }
     }
-    const link = !forcedText && !message.content.webPage && text?.text.match(/https?:\/\/[^\s<>"']+/i)?.[0].replace(/[.,،؛!?؟)]+$/, '');
     const messageTextClass = buildClassName(
       isNewTextPending && 'text-loading',
       text?.emojiOnlyCount === 1 && 'lc-big-emoji',
@@ -2098,6 +2100,7 @@ const Message = ({
       <div
         ref={bottomMarkerRef}
         className="bottom-marker"
+        data-outgoing={message.isOutgoing || undefined}
         data-message-id={messageId}
         data-last-message-id={album ? album.messages[album.messages.length - 1].id : undefined}
         data-album-main-id={album ? album.mainMessage.id : undefined}

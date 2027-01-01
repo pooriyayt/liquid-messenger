@@ -395,7 +395,7 @@ const ContextMenuContainer = ({
   ]);
 
   useEffect(() => {
-    if (canLoadReadDate && isOpen) {
+    if (canLoadReadDate && isOpen && !message.readDate) {
       loadOutboxReadDate({ chatId: message.chatId, messageId: message.id });
     }
   }, [canLoadReadDate, isOpen, message.chatId, message.id, message.readDate]);
@@ -1008,8 +1008,7 @@ export default memo(withGlobal<OwnProps>(
       && isOwn
       && !isBot
       && !isMessageUnread
-      && readDateExpiresAt
-      && message.date > Date.now() / 1000 - readDateExpiresAt
+      && chat.id !== global.currentUserId
       && !userStatus?.isReadDateRestricted
       && messageListType !== 'scheduled',
     );

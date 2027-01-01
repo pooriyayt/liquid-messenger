@@ -469,3 +469,68 @@ button, a, [role="button"] {
 @keyframes lc-loading { to { transform:rotate(360deg) } }
 .lc-story-dialog { text-align:end; padding:1rem; p { text-align:start; } .lc-danger { color:var(--color-error); } }
 .lc-viewers { max-height:55dvh; padding:1rem; overflow:auto; div { display:flex; align-items:center; gap:.8rem; padding:.45rem; } b { background:var(--color-primary); color:white; border-radius:50%; width:2.6rem; line-height:2.6rem; text-align:center; } }
+
+.Message .Reactions:not(.is-outside):not(.is-service) {
+  direction: ltr;
+  justify-content: flex-start;
+  align-self: stretch;
+  max-width: 100%;
+  clear: both;
+}
+@media (max-height: 480px) {
+  :root, body, #Main {
+    --symbol-menu-height: min(17.6875rem, calc(100dvh - 8.5rem - env(safe-area-inset-bottom))) !important;
+    --symbol-menu-footer-height: 2.5rem;
+  }
+  .SymbolMenu .bubble { max-height: var(--symbol-menu-height) !important; }
+  .NoMessages {
+    box-sizing: border-box;
+    padding-block: 4rem;
+    .wrapper {
+      max-height: calc(100dvh - 8rem);
+      box-sizing: border-box;
+      overflow-y: auto;
+      padding: .5rem .875rem;
+      flex-shrink: 0;
+    }
+    .no-messages-icon { font-size: 2rem; margin-bottom: .25rem; }
+    .title { font-size: .9375rem; margin-block: .125rem; }
+    .description, .description li { font-size: .8125rem; line-height: 1.35; margin-block: 0; }
+  }
+  body.has-symbol-menu-shift .NoMessages { visibility: hidden; }
+}
+
+.lc-wall-dialog .modal-dialog { width: min(25rem, 94vw); border-radius: 1.375rem; }
+.lc-wall-dialog .modal-content { padding: 0 .875rem .875rem; }
+.lc-wall-dialog .lc-wall-edit {
+  padding: 0; gap: .5rem;
+  > div { height: clamp(6rem, 30dvh, 14rem); margin: 0; border-radius: 1rem; }
+  .lc-upload { min-height: 2.75rem; padding: .625rem; margin: 0; background: transparent; }
+  .lc-blur-control { display: block; padding: .875rem .5rem .25rem; margin: 0; font-size: .9375rem; }
+  .lc-blur-control span { display: flex; justify-content: space-between; align-items: center; }
+  output { color: var(--color-primary); font-variant-numeric: tabular-nums; font-weight: 500; }
+  input[type=range] {
+    appearance: none; width: 100%; height: 2.5rem; margin: 0; cursor: pointer;
+    background: linear-gradient(to right, var(--color-primary) var(--progress), #8885 var(--progress)) center / 100% 4px no-repeat;
+    &::-webkit-slider-thumb { appearance: none; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--color-primary); }
+    &::-moz-range-thumb { border: 0; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--color-primary); }
+    &:disabled { opacity: .4; cursor: default; }
+    &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  }
+  button.lc-wall-save { border-radius: .875rem; min-height: 2.875rem; }
+  button:last-child { font-size: .875rem; margin: 0; }
+}
+.lc-link-card { max-width: 100%; white-space: normal; }
+.lc-link-card span { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+@media (max-height: 480px) {
+  #MiddleColumn .NoMessages .wrapper { padding: .5rem .875rem; }
+  #MiddleColumn .NoMessages .no-messages-icon { font-size: 2rem; line-height: 1; margin: 0 auto .375rem; }
+  #MiddleColumn .NoMessages .description { font-size: .8125rem; line-height: 1.4; }
+  #MiddleColumn .NoMessages .title { font-size: .9375rem; margin: 0 0 .25rem; }
+}
+@media (max-height: 350px) {
+  :root, body, #Main { --symbol-menu-height: calc(100dvh - 7.5rem - env(safe-area-inset-bottom)) !important; }
+  .SymbolMenu .EmojiPicker { --emoji-picker-header-height: 2.5rem; }
+  .SymbolMenu .EmojiPicker-main > :first-child { margin-block: .25rem !important; }
+  .SymbolMenu .EmojiPicker-main .symbol-set:first-child .symbol-set-header { height: 1.5rem; padding-block: 0; }
+}

@@ -299,12 +299,14 @@ function handleEvent(ev: any, currentUserId: number) {
   }
 
   if (evType === 'seen_update' || evType === 'message_read' || evType === 'read' || evType === 'seen') {
-    if (!chatId) return;
+    if (evType === 'seen_update' && !payload.read_at) return;
+    const reader = chatId || (ev.conversation_id && userPeerId(ev.conversation_id));
+    if (!reader) return;
     const maxId = Number(payload.last_seen_message_id || payload.max_id || payload.message_id || 0);
     if (maxId > 0) {
       emitUpdate({
         '@type': 'updateThreadReadState',
-        chatId,
+        chatId: reader,
         threadId: -1,
         readState: {
           lastReadOutboxMessageId: maxId,

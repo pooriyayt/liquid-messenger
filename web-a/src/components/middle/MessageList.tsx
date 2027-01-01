@@ -718,7 +718,27 @@ const MessageList = ({
       false,
     );
     // eslint-disable-next-line react-hooks-static-deps/exhaustive-deps
-  }, [loadViewportMessages, messageIds]);
+  }, [loadViewportMessages, messageIds, chatId, threadId]);
+
+  // An empty cached viewport can survive tab suspension or an interrupted request.
+  useEffect(() => {
+    if (type !== 'thread' || !isActive || !isChatLoaded || isRestricted || focusingId || messageIds?.length) return;
+    const recover = () => {
+      if (!document.hidden && navigator.onLine) {
+        loadViewportMessages({ chatId, threadId, forceLastSlice: true, shouldForceRender: true });
+      }
+    };
+    const timer = window.setTimeout(recover, 1500);
+    const retry = window.setTimeout(recover, 6500);
+    window.addEventListener('online', recover);
+    document.addEventListener('visibilitychange', recover);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(retry);
+      window.removeEventListener('online', recover);
+      document.removeEventListener('visibilitychange', recover);
+    };
+  }, [chatId, threadId, type, isActive, isChatLoaded, isRestricted, focusingId, messageIds?.length]);
 
   const { isScrolled, updateStickyDates } = useStickyDates();
 
@@ -936,7 +956,7 @@ const MessageList = ({
 
     if (!messageIds || messageIds.length === 1 || (
       messageIds.length < MESSAGE_LIST_SLICE / 2
-      && (container.firstElementChild as HTMLDivElement).clientHeight <= container.offsetHeight
+      && (container?.firstElementChild?.clientHeight ?? 0) <= container.offsetHeight
     )) {
       loadMoreAround();
     }

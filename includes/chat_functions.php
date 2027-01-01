@@ -55,6 +55,9 @@ class Chat {
                 m.message_id, m.message_type, m.encrypted_content, m.key_sender, m.key_recipient,
                 m.file_url, m.created_at as message_date, m.sender_id as last_sender_id,
                 m.read_at,
+                (SELECT MAX(r.message_id) FROM messages r
+                 WHERE r.sender_id = " . (int)$userId . " AND r.receiver_id = u.user_id
+                   AND r.group_id IS NULL AND (r.channel_id IS NULL OR r.channel_id = 0) AND r.read_at IS NOT NULL) AS last_read_outbox_id,
                 cr.last_seen_message_id,
                 mm.user_id as mention_user_id,
                 p.created_at as pinned_at,
@@ -152,7 +155,7 @@ class Chat {
                 $row['is_unread'] = (!empty($row['message_id']) && (int) $row['last_sender_id'] !== (int) $userId && empty($row['read_at'])) ? 1 : 0;
             }
             $row['mention_flag'] = !empty($row['mention_user_id']) ? 1 : 0;
-            unset($row['last_seen_privacy'], $row['last_seen_selected'], $row['profile_photo_privacy'], $row['bio_privacy'], $row['is_contact'], $row['read_at'], $row['last_seen_message_id'], $row['mention_user_id']);
+            unset($row['last_seen_privacy'], $row['last_seen_selected'], $row['profile_photo_privacy'], $row['bio_privacy'], $row['is_contact'], $row['read_at'], $row['mention_user_id']);
             $row['is_pinned'] = !empty($row['pinned_at']) ? 1 : 0;
             $clearAt = null;
             if ($row['type'] === 'saved') {
@@ -464,7 +467,7 @@ class Chat {
                 m.encrypted_content, m.key_sender, m.key_recipient,
                 m.created_at, m.updated_at, m.edited_at, m.reply_to_id,
                 m.expires_at,
-                m.delivered_at, m.read_at,
+                m.delivered_at, m.read_at, UNIX_TIMESTAMP(m.read_at) AS read_at_unix,
                 u.username, u.profile_pic
             FROM messages m
             JOIN users u ON m.sender_id = u.user_id
@@ -516,9 +519,7 @@ class Chat {
                 if (empty($row['delivered_at'])) {
                     $row['delivered_at'] = self::markMessageDelivered($row['message_id'], $conn);
                 }
-                if (empty($row['read_at'])) {
-                    $row['read_at'] = self::markMessageRead($row['message_id'], $conn);
-                }
+
             }
             $messages[] = $row;
         }

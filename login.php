@@ -41,6 +41,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <script src="js/theme.js"></script>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/telegram-z.css">
+    <style>
+      @media (max-width: 480px), (max-height: 680px) {
+        body.auth-page .auth-page-wrapper { padding-top: calc(58px + env(safe-area-inset-top)); overflow: visible; }
+        body.auth-page .auth-top-actions { top: calc(12px + env(safe-area-inset-top)); right: 16px; }
+        body.auth-page { overflow-y: auto; }
+      }
+    </style>
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="alternate icon" href="favicon.ico">
     <?php include 'includes/pwa_head.php'; ?>
 </head>

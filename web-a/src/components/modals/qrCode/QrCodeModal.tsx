@@ -92,6 +92,19 @@ type StateProps = {
 
 const QR_SIZE = 260;
 const QR_MARGIN = 0;
+const LOCAL_COLORS = [
+  '60a5fa 172554', '38bdf8 075985', '22d3ee 083344', '2dd4bf 134e4a',
+  '34d399 064e3b', '84cc16 14532d', 'bef264 365314', 'facc15 854d0e',
+  'fb923c 7c2d12', 'f97316 9f1239', 'f87171 7f1d1d', 'fb7185 881337',
+  'f472b6 831843', 'e879f9 581c87', 'c084fc 3b0764', 'a78bfa 312e81',
+  '818cf8 1e1b4b', '93c5fd 4c1d95', '67e8f9 4338ca', '99f6e4 1e40af',
+  'f9a8d4 7e22ce', 'fed7aa 9a3412', 'cbd5e1 334155', '64748b 020617',
+].map((pair, i) => {
+  const [center, edge] = pair.split(' ');
+  return { backdropId: i + 1, name: String(i + 1), centerColor: '#' + center, edgeColor: '#' + edge,
+    patternColor: '#ffffff', textColor: '#ffffff' };
+});
+
 const QR_PLANE_SIZE = 32;
 const CAN_COPY_QR_IMAGE = Boolean(CLIPBOARD_ITEM_SUPPORTED && navigator.clipboard.write);
 const CARD_TOP_MARGIN = REM;
@@ -104,7 +117,7 @@ const QrCodeModal = ({
   peer,
   username,
   shareTheme,
-  backdrops,
+  backdrops: serverColors,
   uniqueGifts,
   availableReactions,
   restrictedEmoji,
@@ -128,6 +141,8 @@ const QrCodeModal = ({
     loadGlobalPrivacySettings,
   } = getActions();
 
+  const backdrops = serverColors?.length ? serverColors : LOCAL_COLORS;
+  const storageKey = 'lc.qr.v1.' + peer?.id;
   const url = username ? formatUsername(username, true) : undefined;
   const isOpen = Boolean(modal) && Boolean(peer) && Boolean(url);
   const {
@@ -210,7 +225,7 @@ const QrCodeModal = ({
       return;
     }
 
-    loadShareThemeBackdrops();
+
     // The theme may have been changed on another device, and there are no updates for it
     if (isUserId(peerId)) {
       loadFullUser({ userId: peerId });
@@ -227,9 +242,11 @@ const QrCodeModal = ({
     }
 
     if (!isDraftDirtyRef.current) {
-      setDraftTheme(shareTheme);
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch { /* storage unavailable */ }
+      setDraftTheme(saved?.type === 'emojiBackdrop' && Array.isArray(saved.emojis) ? saved : shareTheme);
     }
-  }, [isOpen, shareTheme]);
+  }, [isOpen, shareTheme, storageKey]);
 
   useEffect(() => {
     if (isOpen && isSelf) loadGlobalPrivacySettings();
@@ -341,6 +358,10 @@ const QrCodeModal = ({
   const handleThemeChange = useLastCallback((theme: ShareThemeDraft) => {
     isDraftDirtyRef.current = true;
     setDraftTheme(theme);
+    try {
+      if (theme?.type === 'emojiBackdrop') localStorage.setItem(storageKey, JSON.stringify(theme));
+      else localStorage.removeItem(storageKey);
+    } catch { /* keep in-memory draft */ }
   });
 
   // The draft is kept as is, since the saved theme may reach the props a render later

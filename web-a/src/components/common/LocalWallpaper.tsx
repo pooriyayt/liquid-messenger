@@ -73,7 +73,7 @@ export default function LocalWallpaper({ chatId }: { chatId?: string }) {
   const style = 'background-image:url("' + url + '");filter:blur(' + strength + 'px)';
   return <>
     {url && image && <div className="lc-wall" style={style} />}
-    <Modal isOpen={open} hasCloseButton title={lang('ChatBackground')} onClose={() => setOpen(false)}>
+    <Modal className="lc-wall-dialog" isOpen={open} hasCloseButton title={lang('ChatBackground')} onClose={() => setOpen(false)}>
       <div className="lc-wall-edit">
         <button className="lc-upload" onClick={() => picker.current?.click()}>
           <i className="icon icon-media" /> {lang('UploadImage')}
@@ -91,8 +91,9 @@ export default function LocalWallpaper({ chatId }: { chatId?: string }) {
             setError(false);
           } catch { setError(true); }
         }} />
-        <label className="lc-slider">{lang('BackgroundBlurred')} · {blur}px
-          <input type="range" min="0" max="32" value={blur} onInput={(e) => setBlur(Number(e.currentTarget.value))} />
+        <label className="lc-slider lc-blur-control">
+          <span>{lang('BackgroundBlurred')}<output dir="ltr">{blur} px</output></span>
+          <input disabled={!image} dir="ltr" style={`--progress:${blur * 100 / 32}%`} type="range" min="0" max="32" value={blur} onInput={(e) => setBlur(Number(e.currentTarget.value))} />
         </label>
         {error && <p role="alert">{lang('ErrorUnspecified')}</p>}
         <button className="lc-wall-save" disabled={!image} onClick={() => save(false)}>{lang('Save')}</button>

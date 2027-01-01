@@ -60,7 +60,7 @@ type OwnProps = {
 const PANELS: { key: QrThemePanel; icon: IconName; titleKey: 'QrCodeColors' | 'QrCodeEmoji' | 'QrCodeGifts' }[] = [
   { key: 'colors', icon: 'colorize', titleKey: 'QrCodeColors' },
   { key: 'emoji', icon: 'smile', titleKey: 'QrCodeEmoji' },
-  { key: 'gifts', icon: 'gift', titleKey: 'QrCodeGifts' },
+
 ];
 
 const NO_EMOJIS: ApiReaction[] = [];

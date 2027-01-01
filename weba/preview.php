@@ -18,7 +18,11 @@ function lcFetchMeta($url, $image = false, $depth = 0) {
     $port=$scheme==='https'?443:80;
     $body='';
     $limit=$image?350000:196608;
+    if (!function_exists('curl_init') || !class_exists('DOMDocument')) return null;
     $ch=curl_init($url);
+    if (PHP_OS_FAMILY === 'Windows' && defined('CURLSSLOPT_NATIVE_CA')) {
+        curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+    }
     curl_setopt_array($ch,[
         CURLOPT_RESOLVE=>["$host:$port:".$ips[0]], CURLOPT_PROXY=>'', CURLOPT_FOLLOWLOCATION=>false,
         CURLOPT_CONNECTTIMEOUT=>2,CURLOPT_TIMEOUT=>4,CURLOPT_USERAGENT=>'LiquidChatPreview/1.0',
@@ -51,6 +55,10 @@ function lcFetchMeta($url, $image = false, $depth = 0) {
     $img=$meta['og:image'] ?? $meta['twitter:image'] ?? '';
     if (str_starts_with($img,'//')) $img=$scheme.':'.$img;
     elseif (str_starts_with($img,'/')) $img=$scheme.'://'.$host.$img;
+    elseif ($img && !parse_url($img, PHP_URL_SCHEME)) {
+        $base = $p['path'] ?? '/';
+        $img = $scheme.'://'.$host.substr($base, 0, strrpos($base, '/') + 1).$img;
+    }
     if (!$title && !$desc) return null;
     return ['title'=>mb_substr(trim($title),0,150),'description'=>mb_substr($desc,0,300),
         'image'=>$img?lcFetchMeta($img,true):null];

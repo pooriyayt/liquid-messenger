@@ -1,7 +1,7 @@
 // Liquid Chat Web A: no external redirects to telegram.org.
 // Automatically recovers browsers trapped on a stale Service Worker cached index.html.
 (function () {
-  var EXPECTED_ENTRY = 'index-MwgHsJ3T.js';
+  var EXPECTED_ENTRY = 'index-CmPz2XhK.js';
 
   function recoverIfStale() {
     var script = document.querySelector('script[type="module"][src*="assets/index-"]');
