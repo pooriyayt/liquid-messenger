@@ -15,7 +15,6 @@ import useLastCallback from '../../../hooks/useLastCallback';
 import useResizeObserver from '../../../hooks/useResizeObserver';
 import useBackgroundMode, { getIsInBackground } from '../../../hooks/window/useBackgroundMode';
 import useDevicePixelRatio from '../../../hooks/window/useDevicePixelRatio';
-import useIsHolidaySeason from './hooks/useIsHolidaySeason';
 
 import styles from './Snow.module.scss';
 
@@ -41,11 +40,10 @@ const Snow = ({
   const workerRef = useRef<Worker>();
   const { isMobile } = useAppLayout();
   const dpr = Math.min(useDevicePixelRatio(), MAX_PIXEL_RATIO);
-  const isHolidaySeason = useIsHolidaySeason();
   const [isInBackground, setIsInBackground] = useState(() => getIsInBackground());
   const [size, setSize] = useState<ApiDimensions | undefined>();
 
-  const isSnowing = canAnimate && (shouldForceSnow || (isHolidaySeason && !areHolidayEffectsDisabled));
+  const isSnowing = canAnimate && (shouldForceSnow || !areHolidayEffectsDisabled);
   const isPaused = Boolean(isCovered || isInBackground || isCelebrating);
 
   const handleBlur = useLastCallback(() => setIsInBackground(true));

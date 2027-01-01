@@ -670,7 +670,8 @@ const ProfileInfo = ({
             onEmojiStatusClick={handleStatusClick}
             noLoopLimit
             canCopyTitle
-            isScrolling
+            centeredName={isForSettings}
+            isScrolling={!isForSettings}
             isScrollingPaused={!isActive}
           />
         )}

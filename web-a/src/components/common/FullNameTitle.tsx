@@ -39,6 +39,7 @@ type OwnProps = {
   peer: ApiPeer | CustomPeer;
   className?: string;
   style?: string;
+  centeredName?: boolean;
   isScrolling?: boolean;
   isScrollingPaused?: boolean;
   noVerified?: boolean;
@@ -61,6 +62,7 @@ type OwnProps = {
 const FullNameTitle = ({
   className,
   style,
+  centeredName,
   isScrolling,
   isScrollingPaused,
   peer,
@@ -128,11 +130,14 @@ const FullNameTitle = ({
     return undefined;
   }, [customPeer, isSavedDialog, isSavedMessages, lang, realPeer]);
   const botVerificationIconId = !isSavedMessages && !isSavedDialog ? realPeer?.botVerificationIconId : undefined;
-  const renderedTitle = useMemo(() => specialTitle || renderText(title || ''), [specialTitle, title]);
+  const displayName = centeredName
+    ? title?.replace(/^[\s\u200B\u2800\u3164]+|[\s\u200B\u2800\u3164]+$/gu, '')
+    : title;
+  const renderedTitle = useMemo(() => specialTitle || renderText(displayName || ''), [specialTitle, displayName]);
 
   return (
     <div
-      className={buildClassName('title', styles.root, className)}
+      className={buildClassName('title', styles.root, className, centeredName && styles.centeredName)}
       style={buildStyle(emojiStatusSize ? `--_status-size: ${emojiStatusSize}px` : undefined, style)}
     >
       {botVerificationIconId && (

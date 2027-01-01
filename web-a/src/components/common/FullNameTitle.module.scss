@@ -52,3 +52,28 @@
     }
   }
 }
+
+// Keep the name itself on the avatar axis, even while a status badge loads.
+.root.centeredName {
+  position: relative;
+  align-self: center;
+  width: fit-content;
+  max-width: calc(100% - 4rem);
+  margin-inline: auto;
+
+  .fullName {
+    margin-inline: 0;
+    padding-inline: 0;
+    text-align: center;
+  }
+
+  .fullName + * {
+    position: absolute;
+    inset-inline-start: calc(100% + 0.25rem);
+  }
+
+  .fullName + * + * {
+    position: absolute;
+    inset-inline-end: calc(100% + 0.25rem);
+  }
+}

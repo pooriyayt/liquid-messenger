@@ -37,7 +37,6 @@ import useFlag from '../../../hooks/useFlag';
 import { useFolderManagerForUnreadCounters } from '../../../hooks/useFolderManager';
 import useLang from '../../../hooks/useLang';
 import useLastCallback from '../../../hooks/useLastCallback';
-import useIsHolidaySeason from '../../main/visualEffects/hooks/useIsHolidaySeason';
 
 import AttachBotItem from '../../middle/composer/AttachBotItem';
 import ConfirmDialog from '../../ui/ConfirmDialog';
@@ -110,7 +109,6 @@ const LeftSideMenuItems = ({
   } = getActions();
   const lang = useLang();
   const { isMobile, isTablet } = useAppLayout();
-  const isHolidaySeason = useIsHolidaySeason();
   const [isSwitchToWebKDialogOpen, openSwitchToWebKDialog, closeSwitchToWebKDialog] = useFlag();
 
   const animationLevelValue = animationLevel !== ANIMATION_LEVEL_MIN
@@ -147,7 +145,7 @@ const LeftSideMenuItems = ({
 
   const handleHolidayEffectsToggle = useLastCallback((e: React.SyntheticEvent<HTMLElement>) => {
     e.stopPropagation();
-    setSharedSettingOption({ areHolidayEffectsDisabled: !areHolidayEffectsDisabled });
+    setSharedSettingOption({ areHolidayEffectsDisabled: !areHolidayEffectsDisabled, shouldForceSnow: false });
   });
 
   const handleAnimationLevelChange = useLastCallback((e: React.SyntheticEvent<HTMLElement>) => {
@@ -269,7 +267,7 @@ const LeftSideMenuItems = ({
       >
         {lang('MenuSettings')}
       </MenuItem>
-      {isHolidaySeason && canAnimate && (
+      {canAnimate && (
         <MenuItem
           icon="gift"
           onClick={handleHolidayEffectsToggle}
@@ -347,7 +345,7 @@ export default memo(withGlobal<OwnProps>(
     const {
       currentUserId, archiveSettings,
     } = global;
-    const { animationLevel, areHolidayEffectsDisabled } = selectSharedSettings(global);
+    const { animationLevel, areHolidayEffectsDisabled, shouldForceSnow } = selectSharedSettings(global);
     const attachBots = global.attachMenu.bots;
 
     return {
@@ -364,7 +362,7 @@ export default memo(withGlobal<OwnProps>(
       isNewsFeedAvailable: selectIsNewsFeedAvailable(global),
       oldWalletBotId: selectOldWalletBotId(global),
       canAnimate: selectCanAnimateInterface(global),
-      areHolidayEffectsDisabled,
+      areHolidayEffectsDisabled: !shouldForceSnow && areHolidayEffectsDisabled,
     };
   },
 )(LeftSideMenuItems));
