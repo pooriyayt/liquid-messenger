@@ -172,24 +172,57 @@ switch ($action) {
             $postData = $_POST;
         }
 
-        $contactId = isset($postData['contact_id']) ? (int) $postData['contact_id'] : (isset($postData['user_id']) ? (int) $postData['user_id'] : 0);
-        $nickname = isset($postData['nickname']) ? (string) $postData['nickname'] : (isset($postData['custom_name']) ? (string) $postData['custom_name'] : null);
+        $contactId = isset($postData['contact_id']) ? (int) $postData['contact_id']
+            : (isset($postData['user_id']) ? (int) $postData['user_id']
+            : (isset($postData['contact_user_id']) ? (int) $postData['contact_user_id'] : 0));
+        $nickname = isset($postData['nickname']) ? (string) $postData['nickname']
+            : (isset($postData['custom_name']) ? (string) $postData['custom_name'] : null);
 
-        if (!$contactId && !empty($postData['username'])) {
-            $uName = trim((string) $postData['username']);
-            $uName = ltrim($uName, '@');
-            $uPhone = isset($postData['phone']) ? trim((string) $postData['phone']) : $uName;
-            $uStmt = $conn->prepare("SELECT user_id, full_name FROM users WHERE username = ? OR phone = ? LIMIT 1");
-            if ($uStmt) {
-                $uStmt->bind_param("ss", $uName, $uPhone);
-                $uStmt->execute();
-                $uRes = $uStmt->get_result();
-                if ($uRow = $uRes->fetch_assoc()) {
-                    $contactId = (int) $uRow['user_id'];
-                    if ($nickname === null && !empty($postData['name'])) {
-                        $nickname = trim((string) $postData['name']);
+        $rawIdentifier = '';
+        if (!empty($postData['username'])) {
+            $rawIdentifier = trim((string) $postData['username']);
+        } elseif (!empty($postData['phone'])) {
+            $rawIdentifier = trim((string) $postData['phone']);
+        }
+
+        if (!$contactId && $rawIdentifier !== '') {
+            $uName = ltrim($rawIdentifier, '@');
+            if ($uName !== '' && ctype_digit($uName)) {
+                $cStmt = $conn->prepare("SELECT user_id FROM users WHERE user_id = ? LIMIT 1");
+                if ($cStmt) {
+                    $candidateId = (int) $uName;
+                    $cStmt->bind_param("i", $candidateId);
+                    $cStmt->execute();
+                    if ($cRow = $cStmt->get_result()->fetch_assoc()) {
+                        $contactId = (int) $cRow['user_id'];
                     }
+                    $cStmt->close();
                 }
+            } elseif ($uName !== '' && !lc_is_email_like_username($uName)) {
+                $uLower = function_exists('mb_strtolower') ? mb_strtolower($uName, 'UTF-8') : strtolower($uName);
+                $uStmt = $conn->prepare("SELECT user_id, full_name FROM users WHERE LOWER(username) = ? LIMIT 1");
+                if ($uStmt) {
+                    $uStmt->bind_param("s", $uLower);
+                    $uStmt->execute();
+                    $uRes = $uStmt->get_result();
+                    if ($uRow = $uRes->fetch_assoc()) {
+                        $contactId = (int) $uRow['user_id'];
+                        if ($nickname === null && !empty($postData['name'])) {
+                            $nickname = trim((string) $postData['name']);
+                        }
+                    }
+                    $uStmt->close();
+                }
+            }
+        } elseif ($contactId > 0) {
+            $checkStmt = $conn->prepare("SELECT user_id FROM users WHERE user_id = ? LIMIT 1");
+            if ($checkStmt) {
+                $checkStmt->bind_param("i", $contactId);
+                $checkStmt->execute();
+                if (!$checkStmt->get_result()->fetch_assoc()) {
+                    $contactId = 0;
+                }
+                $checkStmt->close();
             }
         }
 
@@ -235,7 +268,9 @@ switch ($action) {
         if (!is_array($postData)) {
             $postData = $_POST;
         }
-        $contactId = isset($postData['contact_id']) ? (int) $postData['contact_id'] : 0;
+        $contactId = isset($postData['contact_id']) ? (int) $postData['contact_id']
+            : (isset($postData['user_id']) ? (int) $postData['user_id']
+            : (isset($postData['contact_user_id']) ? (int) $postData['contact_user_id'] : 0));
         if (!$contactId) {
             echo json_encode(['success' => false, 'message' => 'Missing contact_id']);
             exit;
@@ -989,7 +1024,11 @@ switch ($action) {
         }
 
         $messageId = (int) $data['message_id'];
-        $scope = $data['scope'] ?? 'me';
+        $scope = isset($data['scope']) ? strtolower(trim((string) $data['scope'])) : null;
+        if ($scope === null || $scope === '') {
+            $forAll = !empty($data['forEveryone']) || !empty($data['shouldDeleteForAll']) || !empty($data['for_everyone']);
+            $scope = $forAll ? 'all' : 'me';
+        }
         if (!in_array($scope, ['me', 'all'], true)) {
             echo json_encode(['success' => false, 'message' => 'Invalid delete scope']);
             exit;
@@ -1035,9 +1074,13 @@ switch ($action) {
                         echo json_encode(['success' => false, 'message' => 'You cannot delete channel posts']);
                         exit;
                     }
-                } elseif ((int) $message['sender_id'] !== (int) $userId) {
-                    echo json_encode(['success' => false, 'message' => 'You can only delete your own messages for everyone']);
-                    exit;
+                } elseif (!empty($message['group_id']) && (int) $message['sender_id'] !== (int) $userId) {
+                    $permissions = Chat::getGroupPermissions((int) $message['group_id'], $userId, $conn);
+                    $canAdminDelete = $permissions && ($permissions['role'] === 'owner' || ($permissions['role'] === 'admin' && !empty($permissions['can_remove_users'])));
+                    if (!$canAdminDelete) {
+                        echo json_encode(['success' => false, 'message' => 'You can only delete your own messages for everyone']);
+                        exit;
+                    }
                 }
                 $deleteStmt = $conn->prepare("UPDATE messages SET is_deleted = 1, updated_at = NOW() WHERE message_id = ?");
                 $deleteStmt->bind_param("i", $messageId);
@@ -1050,6 +1093,8 @@ switch ($action) {
                         'scope' => 'all',
                         'sender_id' => (int) ($message['sender_id'] ?? 0),
                         'receiver_id' => (int) ($message['receiver_id'] ?? 0),
+                        'group_id' => !empty($message['group_id']) ? (int) $message['group_id'] : null,
+                        'channel_id' => !empty($message['channel_id']) ? (int) $message['channel_id'] : null,
                         'chat_type' => $conversationType
                     ];
                     if (!empty($message['group_id']) || !empty($message['channel_id'])) {
@@ -1088,6 +1133,8 @@ switch ($action) {
                     'scope' => 'me',
                     'sender_id' => (int) ($message['sender_id'] ?? 0),
                     'receiver_id' => (int) ($message['receiver_id'] ?? 0),
+                    'group_id' => !empty($message['group_id']) ? (int) $message['group_id'] : null,
+                    'channel_id' => !empty($message['channel_id']) ? (int) $message['channel_id'] : null,
                     'chat_type' => $conversationType
                 ];
                 lc_record_event($userId, $conversationId, 'message_delete', $payload, $conn);
@@ -4764,12 +4811,19 @@ switch ($action) {
         $currentUser = Auth::getCurrentUser();
         $userId = $currentUser['user_id'];
 
-        // Update user status to online
+        // Update user status (online/offline)
+        $statusPayload = json_decode((defined('LC_TRANSPORT_BODY') ? LC_TRANSPORT_BODY : file_get_contents('php://input')), true);
+        if (!is_array($statusPayload)) {
+            $statusPayload = $_POST;
+        }
+        $requestedStatus = strtolower(trim((string) ($statusPayload['status'] ?? $_GET['status'] ?? 'online')));
+        $nextStatus = in_array($requestedStatus, ['online', 'offline', 'away'], true) ? $requestedStatus : 'online';
         try {
-            Auth::updateUserStatus($userId, 'online', $conn);
+            Auth::updateUserStatus($userId, $nextStatus, $conn);
             
             echo json_encode([
                 'success' => true,
+                'status' => $nextStatus,
                 'message' => 'Status updated'
             ]);
         } catch (Exception $e) {
@@ -4853,6 +4907,7 @@ switch ($action) {
 
         $stmt = $conn->prepare(
             "SELECT u.user_id, u.username, u.full_name, u.status, u.bio, u.profile_pic, u.last_seen,
+                    TIMESTAMPDIFF(SECOND, u.last_seen, NOW()) AS last_seen_age,
                     us.last_seen_privacy, us.last_seen_selected, us.profile_photo_privacy, us.bio_privacy,
                     EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = u.user_id AND c.contact_user_id = ?) as is_contact
              FROM users u
@@ -4881,11 +4936,10 @@ switch ($action) {
         );
         $canSeePhoto = canViewPrivacySetting($viewerId, $row['user_id'], $row['profile_photo_privacy'] ?? 'everyone', $isContact);
         $canSeeBio = canViewPrivacySetting($viewerId, $row['user_id'], $row['bio_privacy'] ?? 'everyone', $isContact);
-        $lastSeen = $canView ? $row['last_seen'] : null;
-        $lastSeenHidden = $canView ? 0 : 1;
-        if (!$canView) {
-            $row['status'] = 'offline';
-        }
+        lc_normalize_presence($row, $canView);
+        $lastSeen = $row['last_seen'];
+        $lastSeenUnix = $row['last_seen_unix'];
+        $lastSeenHidden = $row['last_seen_hidden'];
         $safeUsername = ($viewerId !== (int) $row['user_id'] && lc_is_email_like_username($row['username'] ?? ''))
             ? ''
             : $row['username'];
@@ -4956,6 +5010,7 @@ switch ($action) {
                 'full_name' => $row['full_name'],
                 'status' => $row['status'],
                 'last_seen' => $lastSeen,
+                'last_seen_unix' => $lastSeenUnix,
                 'last_seen_hidden' => $lastSeenHidden,
                 'bio' => $canSeeBio ? $row['bio'] : '',
                 'bio_hidden' => $canSeeBio ? 0 : 1,

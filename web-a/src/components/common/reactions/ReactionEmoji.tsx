@@ -1,3 +1,4 @@
+import { reactionAsset } from './reactionAsset';
 import {
   memo, useEffect, useMemo, useRef,
 } from '../../../lib/teact/teact';
@@ -52,7 +53,8 @@ const ReactionEmoji = ({
   const availableReaction = useMemo(() => (
     availableReactions?.find((available) => isSameReaction(available.reaction, reaction))
   ), [availableReactions, reaction]);
-  const thumbDataUri = availableReaction?.staticIcon?.thumbnail?.dataUri;
+  const thumbDataUri = reaction.type === 'emoji' ? reactionAsset(reaction.emoticon)
+    : availableReaction?.staticIcon?.thumbnail?.dataUri;
   const animationId = availableReaction?.selectAnimation?.id;
   const { sharedCanvasRef, coords } = useCoordsInSharedCanvas(ref);
   const dpr = useDevicePixelRatio();
@@ -78,12 +80,13 @@ const ReactionEmoji = ({
     }
   }, [handleContextMenuClose, onContextMenu, handleContextMenuHide, isContextMenuOpen, reaction]);
 
-  const tgsUrl = reaction.type === 'paid' ? LOCAL_TGS_URLS.StarReaction : mediaData;
+  const tgsUrl = reaction.type === 'paid' ? LOCAL_TGS_URLS.StarReaction
+    : mediaData || (reaction.type === 'emoji' ? reactionAsset(reaction.emoticon, true) : undefined);
   const handleClick = useLastCallback(() => {
     onClick(reaction);
   });
 
-  const transitionClassNames = useMediaTransitionDeprecated(mediaData);
+  const transitionClassNames = useMediaTransitionDeprecated(tgsUrl);
   const fullClassName = buildClassName(
     styles.root,
     isSelected && styles.selected,
@@ -110,6 +113,8 @@ const ReactionEmoji = ({
           withTranslucentThumb
           forceAlways={forcePlayback}
         />
+      ) : (!loadAndPlay && reaction.type === 'emoji') ? (
+        <img src={thumbDataUri} alt={reaction.emoticon} draggable={false} style="width:32px;height:32px;pointer-events:none" />
       ) : (
         <AnimatedIconWithPreview
           key={dpr}

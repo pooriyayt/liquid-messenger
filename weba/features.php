@@ -411,6 +411,7 @@ try {
     if ($op === 'list' && !$owner && $p['role'] !== 'admin') {
         $list = kq(
             "SELECT m.user_id,m.role,u.username,u.full_name,u.profile_pic,u.status,u.last_seen,
+                    TIMESTAMPDIFF(SECOND, u.last_seen, NOW()) AS last_seen_age,
                     us.last_seen_privacy,us.last_seen_selected,us.profile_photo_privacy,
                     EXISTS(SELECT 1 FROM contacts c WHERE c.user_id=u.user_id AND c.contact_user_id=$who) AS is_contact
              FROM $members m
@@ -426,10 +427,8 @@ try {
             $mUid = (int) $mRow['user_id'];
             if ($mUid !== $who && lc_is_email_like_username($mRow['username'] ?? '')) $mRow['username'] = '';
             if (!canViewPrivacySetting($who, $mUid, $mRow['profile_photo_privacy'] ?? 'everyone', $isC)) $mRow['profile_pic'] = 'default.png';
-            if (!canViewLastSeen($who, $mUid, $mRow['last_seen_privacy'] ?? 'everyone', $mRow['last_seen_selected'] ?? '[]', $isC)) {
-                $mRow['last_seen'] = null;
-                $mRow['status'] = 'offline';
-            }
+            $canSeeLS = canViewLastSeen($who, $mUid, $mRow['last_seen_privacy'] ?? 'everyone', $mRow['last_seen_selected'] ?? '[]', $isC);
+            lc_normalize_presence($mRow, $canSeeLS);
             unset($mRow['last_seen_privacy'], $mRow['last_seen_selected'], $mRow['profile_photo_privacy'], $mRow['is_contact']);
         }
         unset($mRow);
@@ -630,6 +629,7 @@ try {
 
     $list = kq(
         "SELECT m.user_id,m.role,u.username,u.full_name,u.profile_pic,u.status,u.last_seen,
+                TIMESTAMPDIFF(SECOND, u.last_seen, NOW()) AS last_seen_age,
                 us.last_seen_privacy,us.last_seen_selected,us.profile_photo_privacy,
                 EXISTS(SELECT 1 FROM contacts c WHERE c.user_id=u.user_id AND c.contact_user_id=$who) AS is_contact
          FROM $members m
@@ -645,10 +645,8 @@ try {
         $mUid = (int) $mRow['user_id'];
         if ($mUid !== $who && lc_is_email_like_username($mRow['username'] ?? '')) $mRow['username'] = '';
         if (!canViewPrivacySetting($who, $mUid, $mRow['profile_photo_privacy'] ?? 'everyone', $isC)) $mRow['profile_pic'] = 'default.png';
-        if (!canViewLastSeen($who, $mUid, $mRow['last_seen_privacy'] ?? 'everyone', $mRow['last_seen_selected'] ?? '[]', $isC)) {
-            $mRow['last_seen'] = null;
-            $mRow['status'] = 'offline';
-        }
+        $canSeeLS = canViewLastSeen($who, $mUid, $mRow['last_seen_privacy'] ?? 'everyone', $mRow['last_seen_selected'] ?? '[]', $isC);
+        lc_normalize_presence($mRow, $canSeeLS);
         unset($mRow['last_seen_privacy'], $mRow['last_seen_selected'], $mRow['profile_photo_privacy'], $mRow['is_contact']);
     }
     unset($mRow);

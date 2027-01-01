@@ -1,3 +1,4 @@
+import { reactionAsset } from '../../../common/reactions/reactionAsset';
 import { memo } from '../../../../lib/teact/teact';
 
 import type { ApiAvailableReaction, ApiReaction } from '../../../../api/types';
@@ -32,9 +33,18 @@ const ReactionSelectorReaction = ({
   isLocked,
   onToggleReaction,
 }: OwnProps) => {
-  const mediaAppearData = useMedia(`sticker${reaction.appearAnimation?.id}`, !isReady || noAppearAnimation);
-  const mediaData = useMedia(`document${reaction.selectAnimation?.id}`, !isReady || noAppearAnimation);
-  const staticIconData = useMedia(`document${reaction.staticIcon?.id}`, !noAppearAnimation);
+  const mediaAppearData = useMedia(
+    reaction.appearAnimation?.id ? `sticker${reaction.appearAnimation.id}` : undefined,
+    !isReady || noAppearAnimation || !reaction.appearAnimation?.id,
+  );
+  const mediaData = useMedia(
+    reaction.selectAnimation?.id ? `document${reaction.selectAnimation.id}` : undefined,
+    !isReady || noAppearAnimation || !reaction.selectAnimation?.id,
+  );
+  const staticIconData = useMedia(
+    reaction.staticIcon?.id ? `document${reaction.staticIcon.id}` : undefined,
+    !noAppearAnimation || !reaction.staticIcon?.id,
+  );
   const [isAnimationLoaded, markAnimationLoaded] = useFlag();
 
   const [isFirstPlay, , unmarkIsFirstPlay] = useFlag(true);
@@ -52,25 +62,43 @@ const ReactionSelectorReaction = ({
       onMouseEnter={isReady && !isFirstPlay ? activate : undefined}
     >
       {noAppearAnimation && (
-        <img
-          className={styles.staticIcon}
-          src={staticIconData}
-          alt={reaction.reaction.emoticon}
-          draggable={false}
-        />
+        staticIconData ? (
+          <img
+            className={styles.staticIcon}
+            src={staticIconData}
+            alt={reaction.reaction.emoticon}
+            draggable={false}
+          />
+        ) : (
+          <img
+            className={styles.staticIcon}
+            src={reactionAsset(reaction.reaction.emoticon)}
+            alt={reaction.reaction.emoticon}
+            draggable={false}
+          />
+        )
       )}
       {!isAnimationLoaded && !noAppearAnimation && (
-        <AnimatedSticker
-          key={reaction.appearAnimation?.id}
-          tgsUrl={mediaAppearData}
-          play={isFirstPlay}
-          noLoop
-          size={REACTION_SIZE}
-          onEnded={unmarkIsFirstPlay}
-          forceAlways
-        />
+        mediaAppearData ? (
+          <AnimatedSticker
+            key={reaction.appearAnimation?.id}
+            tgsUrl={mediaAppearData}
+            play={isFirstPlay}
+            noLoop
+            size={REACTION_SIZE}
+            onEnded={unmarkIsFirstPlay}
+            forceAlways
+          />
+        ) : (
+          <img
+            className={styles.staticIcon}
+            src={reactionAsset(reaction.reaction.emoticon)}
+            alt={reaction.reaction.emoticon}
+            draggable={false}
+          />
+        )
       )}
-      {!isFirstPlay && !noAppearAnimation && (
+      {!isFirstPlay && !noAppearAnimation && mediaData && (
         <AnimatedSticker
           key={reaction.selectAnimation?.id}
           tgsUrl={mediaData}

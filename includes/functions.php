@@ -363,15 +363,17 @@ function searchUsers($searchTerm, $currentUserId, $conn) {
     if ($len < 3) {
         $stmt = $conn->prepare(
             "SELECT u.user_id, u.username, u.full_name, u.profile_pic, u.status, u.last_seen,
+                    TIMESTAMPDIFF(SECOND, u.last_seen, NOW()) AS last_seen_age,
                     us.last_seen_privacy, us.last_seen_selected, us.profile_photo_privacy,
-                    EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = u.user_id AND c.contact_user_id = ?) AS is_contact
+                    EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = u.user_id AND c.contact_user_id = ?) AS is_contact,
+                    EXISTS(SELECT 1 FROM contacts c2 WHERE c2.user_id = ? AND c2.contact_user_id = u.user_id) AS is_my_contact
              FROM users u
              LEFT JOIN user_settings us ON us.user_id = u.user_id
              WHERE LOWER(u.username) = ? AND u.user_id != ?
              LIMIT 1"
         );
         if (!$stmt) return [];
-        $stmt->bind_param("isi", $currentUserId, $lowerClean, $currentUserId);
+        $stmt->bind_param("iisi", $currentUserId, $currentUserId, $lowerClean, $currentUserId);
         $stmt->execute();
         $res = $stmt->get_result();
         $users = [];
@@ -386,8 +388,10 @@ function searchUsers($searchTerm, $currentUserId, $conn) {
     $containsLike = '%' . $cleanTerm . '%';
     $stmt = $conn->prepare(
         "SELECT u.user_id, u.username, u.full_name, u.profile_pic, u.status, u.last_seen,
+                TIMESTAMPDIFF(SECOND, u.last_seen, NOW()) AS last_seen_age,
                 us.last_seen_privacy, us.last_seen_selected, us.profile_photo_privacy,
-                EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = u.user_id AND c.contact_user_id = ?) AS is_contact
+                EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = u.user_id AND c.contact_user_id = ?) AS is_contact,
+                EXISTS(SELECT 1 FROM contacts c2 WHERE c2.user_id = ? AND c2.contact_user_id = u.user_id) AS is_my_contact
          FROM users u
          LEFT JOIN user_settings us ON us.user_id = u.user_id
          WHERE u.user_id != ?
@@ -409,7 +413,7 @@ function searchUsers($searchTerm, $currentUserId, $conn) {
          LIMIT 12"
     );
     if (!$stmt) return [];
-    $stmt->bind_param("iissssss", $currentUserId, $currentUserId, $lowerClean, $prefixLike, $containsLike, $lowerClean, $prefixLike, $prefixLike);
+    $stmt->bind_param("iiissssss", $currentUserId, $currentUserId, $currentUserId, $lowerClean, $prefixLike, $containsLike, $lowerClean, $prefixLike, $prefixLike);
     $stmt->execute();
     $result = $stmt->get_result();
     $users = [];
@@ -425,6 +429,7 @@ function lc_format_search_user_row(array $row, int $viewerId): array {
     $isContact = !empty($row['is_contact']);
     $canSeePhoto = canViewPrivacySetting($viewerId, (int) $row['user_id'], $row['profile_photo_privacy'] ?? 'everyone', $isContact);
     $canSeeLastSeen = canViewLastSeen($viewerId, (int) $row['user_id'], $row['last_seen_privacy'] ?? 'everyone', $row['last_seen_selected'] ?? '[]', $isContact);
+    lc_normalize_presence($row, $canSeeLastSeen);
     $safeUsername = lc_is_email_like_username($row['username'] ?? '') ? '' : (string) ($row['username'] ?? '');
     return [
         'user_id' => (int) $row['user_id'],
@@ -432,9 +437,11 @@ function lc_format_search_user_row(array $row, int $viewerId): array {
         'full_name' => (string) ($row['full_name'] ?? ''),
         'profile_pic' => $canSeePhoto ? ($row['profile_pic'] ?: 'default.png') : 'default.png',
         'profile_pic_hidden' => $canSeePhoto ? 0 : 1,
-        'status' => $canSeeLastSeen ? ($row['status'] ?? 'offline') : 'offline',
-        'last_seen' => $canSeeLastSeen ? ($row['last_seen'] ?? null) : null,
-        'last_seen_hidden' => $canSeeLastSeen ? 0 : 1,
+        'status' => $row['status'],
+        'last_seen' => $row['last_seen'],
+        'last_seen_unix' => $row['last_seen_unix'],
+        'last_seen_hidden' => $row['last_seen_hidden'],
+        'is_my_contact' => !empty($row['is_my_contact']) ? 1 : 0,
     ];
 }
 
@@ -494,20 +501,42 @@ function getUserContacts($userId, $conn) {
     ensureContactsSchema($conn);
     $stmt = $conn->prepare(
         "SELECT u.user_id, u.username, u.full_name, u.profile_pic, u.status, u.last_seen,
+                TIMESTAMPDIFF(SECOND, u.last_seen, NOW()) AS last_seen_age,
+                us.last_seen_privacy, us.last_seen_selected, us.profile_photo_privacy,
+                EXISTS(SELECT 1 FROM contacts c2 WHERE c2.user_id = u.user_id AND c2.contact_user_id = ?) AS is_contact,
                 c.custom_name,
                 COALESCE(NULLIF(c.custom_name, ''), NULLIF(u.full_name, ''), u.username) as display_name
          FROM contacts c
          JOIN users u ON c.contact_user_id = u.user_id
+         LEFT JOIN user_settings us ON us.user_id = u.user_id
          WHERE c.user_id = ?
          ORDER BY COALESCE(NULLIF(c.custom_name, ''), NULLIF(u.full_name, ''), u.username)"
     );
-    $stmt->bind_param("i", $userId);
+    $stmt->bind_param("ii", $userId, $userId);
     $stmt->execute();
     $result = $stmt->get_result();
     
     $contacts = [];
     while ($row = $result->fetch_assoc()) {
-        $contacts[] = normalizeProfileRow($row);
+        $row = normalizeProfileRow($row);
+        $isContact = !empty($row['is_contact']);
+        $canView = canViewLastSeen(
+            $userId,
+            (int) $row['user_id'],
+            $row['last_seen_privacy'] ?? 'everyone',
+            $row['last_seen_selected'] ?? '[]',
+            $isContact
+        );
+        lc_normalize_presence($row, $canView);
+        $canSeePhoto = canViewPrivacySetting($userId, (int) $row['user_id'], $row['profile_photo_privacy'] ?? 'everyone', $isContact);
+        if (!$canSeePhoto) {
+            $row['profile_pic'] = 'default.png';
+            $row['profile_pic_hidden'] = 1;
+        } else {
+            $row['profile_pic_hidden'] = 0;
+        }
+        unset($row['last_seen_privacy'], $row['last_seen_selected'], $row['profile_photo_privacy'], $row['is_contact']);
+        $contacts[] = $row;
     }
     
     return $contacts;
@@ -839,6 +868,64 @@ function parseLastSeenSelected($value) {
         }
     }
     return array_keys($selected);
+}
+
+function lc_normalize_presence(array &$row, bool $canView, int $onlineWindowSec = 90): void {
+    if (!$canView) {
+        $row['status'] = 'offline';
+        $row['last_seen'] = null;
+        $row['last_seen_unix'] = null;
+        $row['last_seen_hidden'] = 1;
+        unset($row['last_seen_age']);
+        return;
+    }
+
+    $age = null;
+    if (array_key_exists('last_seen_age', $row) && $row['last_seen_age'] !== null) {
+        $age = (int) $row['last_seen_age'];
+    } elseif (!empty($row['last_seen'])) {
+        $parsed = strtotime((string) $row['last_seen']);
+        if ($parsed !== false) {
+            $age = time() - $parsed;
+        }
+    }
+
+    $row['last_seen_hidden'] = 0;
+    $rawStatus = strtolower((string) ($row['status'] ?? 'offline'));
+    $isFresh = ($age !== null && $age <= $onlineWindowSec && $age >= -60);
+    if ($rawStatus === 'online' && $isFresh) {
+        $row['status'] = 'online';
+        $row['last_seen_unix'] = time() - max(0, (int) $age);
+    } else {
+        $row['status'] = 'offline';
+        $row['last_seen_unix'] = $age !== null ? (time() - max(0, $age)) : null;
+    }
+    unset($row['last_seen_age']);
+}
+
+function lc_touch_presence(int $userId, $conn, string $status = 'online'): void {
+    if ($userId <= 0 || !$conn) {
+        return;
+    }
+    if ($status === 'offline') {
+        $stmt = @$conn->prepare("UPDATE users SET status = 'offline', last_seen = CURRENT_TIMESTAMP WHERE user_id = ?");
+        if ($stmt) {
+            $stmt->bind_param('i', $userId);
+            @$stmt->execute();
+            $stmt->close();
+        }
+        return;
+    }
+    $stmt = @$conn->prepare(
+        "UPDATE users
+         SET status = 'online', last_seen = CURRENT_TIMESTAMP
+         WHERE user_id = ? AND (status <> 'online' OR last_seen < DATE_SUB(NOW(), INTERVAL 15 SECOND))"
+    );
+    if ($stmt) {
+        $stmt->bind_param('i', $userId);
+        @$stmt->execute();
+        $stmt->close();
+    }
 }
 
 function canViewLastSeen($viewerId, $targetUserId, $privacy, $selected, $isContact) {

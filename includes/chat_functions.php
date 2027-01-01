@@ -47,6 +47,7 @@ class Chat {
         $directQuery = "
             SELECT
                 u.user_id, u.username, u.full_name, u.profile_pic, u.status, u.last_seen,
+                TIMESTAMPDIFF(SECOND, u.last_seen, NOW()) AS last_seen_age,
                 us.last_seen_privacy, us.last_seen_selected, us.profile_photo_privacy, us.bio_privacy,
                 cnt.custom_name as contact_nickname,
                 COALESCE(NULLIF(cnt.custom_name, ''), NULLIF(u.full_name, ''), u.username) as display_name,
@@ -135,13 +136,7 @@ class Chat {
                     $row['last_seen_selected'] ?? '[]',
                     $isContact
                 );
-                if (!$canView) {
-                    $row['last_seen'] = null;
-                    $row['last_seen_hidden'] = 1;
-                    $row['status'] = 'offline';
-                } else {
-                    $row['last_seen_hidden'] = 0;
-                }
+                lc_normalize_presence($row, $canView);
                 $canSeePhoto = canViewPrivacySetting($userId, $row['user_id'], $row['profile_photo_privacy'] ?? 'everyone', $isContact);
                 if (!$canSeePhoto) {
                     $row['profile_pic'] = 'default.png';

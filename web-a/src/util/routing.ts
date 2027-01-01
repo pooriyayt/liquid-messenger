@@ -110,6 +110,18 @@ export const createLocationHash = (chatId: string, type: MessageListType, thread
   return parts.filter(Boolean).join('_');
 };
 
+export function consumeInitialUsernameLink(): { username: string; threadId?: number; messageId?: number } | undefined {
+  if (!messageHash || !messageHash.startsWith('@')) return undefined;
+  const raw = messageHash.slice(1);
+  const match = raw.match(/^([A-Za-z0-9_]{3,32})(?:\/(\d+))?(?:\/(\d+))?$/);
+  if (!match) return undefined;
+  const username = match[1];
+  const threadId = match[3] ? Number(match[2]) : undefined;
+  const messageId = match[3] ? Number(match[3]) : (match[2] ? Number(match[2]) : undefined);
+  messageHash = '';
+  return { username, threadId, messageId };
+}
+
 export function parseLocationHash(currentUserId?: string) {
   parseInitialLocationHash();
 

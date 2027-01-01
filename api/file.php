@@ -94,8 +94,27 @@ if (!$isPublicAvatar) {
             }
         }
 
-        // If not a user avatar, enforce strict message/chat permission checks
-        if (!$isUserAvatar && $conn && $conn instanceof mysqli) {
+        // Verify if this is a profile music track saved to any user's profile (accessible to any authenticated user)
+        $isProfileMusic = false;
+        $audioExts = ['mp3', 'ogg', 'm4a', 'aac', 'opus', 'flac', 'wav', 'webm'];
+        $fileExtLower = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+        if (!$isUserAvatar && in_array($fileExtLower, $audioExts, true) && $conn && $conn instanceof mysqli) {
+            $pmStmt = @$conn->prepare("SELECT 1 FROM lc_saved_music WHERE file_url LIKE ? LIMIT 1");
+            if ($pmStmt) {
+                $pmLike = '%' . addcslashes($fileName, '%_\\') . '%';
+                $pmStmt->bind_param("s", $pmLike);
+                if (@$pmStmt->execute()) {
+                    $pmRes = $pmStmt->get_result();
+                    if ($pmRes && $pmRes->num_rows > 0) {
+                        $isProfileMusic = true;
+                    }
+                }
+                $pmStmt->close();
+            }
+        }
+
+        // If not a user avatar or profile music track, enforce strict message/chat permission checks
+        if (!$isUserAvatar && !$isProfileMusic && $conn && $conn instanceof mysqli) {
             $likePattern = '%' . $conn->real_escape_string($fileName) . '%';
             $stmt = $conn->prepare("SELECT message_id, sender_id, receiver_id, group_id, channel_id FROM messages WHERE file_url LIKE ?");
             if ($stmt) {

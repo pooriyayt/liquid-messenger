@@ -4,7 +4,7 @@ import type { ApiTypingStatus, ApiUpdate, OnApiUpdate } from '../types';
 
 import { bridgeFetch, getLiquidSession } from './client';
 import {
-  channelPeerId, groupPeerId, mapMessage, mapMessageReactions, mapTextEnvelope, parsePeerId, userPeerId,
+  channelPeerId, groupPeerId, mapMessage, mapMessageReactions, mapTextEnvelope, mapUserStatus, parsePeerId, userPeerId,
 } from './mappers';
 
 const ACTIVE_POLL_MS = 2200;
@@ -17,10 +17,34 @@ let pollTimer: number | undefined;
 let isRunning = false;
 let isFetching = false;
 let errorStreak = 0;
+let lastPresenceFetchAt = 0;
 let openedChatId: string | undefined;
 let onlineListener: (() => void) | undefined;
 let offlineListener: (() => void) | undefined;
 let visibilityListener: (() => void) | undefined;
+
+function emitPresenceStatuses(statuses?: any[]) {
+  if (!emitUpdate || !Array.isArray(statuses) || !statuses.length) return;
+  statuses.forEach((s) => {
+    const uid = Number(s?.user_id || 0);
+    if (!uid) return;
+    emitUpdate?.({
+      '@type': 'updateUserStatus',
+      userId: userPeerId(uid),
+      status: mapUserStatus(s),
+    });
+  });
+}
+
+function getActiveDirectPeerId(): number {
+  if (!openedChatId) return 0;
+  try {
+    const parsed = parsePeerId(openedChatId);
+    return parsed.kind === 'direct' ? parsed.id : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export function setSyncEmitter(cb?: OnApiUpdate) {
   emitUpdate = cb;
@@ -28,12 +52,13 @@ export function setSyncEmitter(cb?: OnApiUpdate) {
 
 export function setActiveSyncChat(chatId?: string) {
   openedChatId = chatId;
+  port?.postMessage({ visible: !document.hidden, peerId: getActiveDirectPeerId(), wake: true });
 }
 
 let network: SharedWorker | Worker | undefined;
 let port: MessagePort | Worker | undefined;
 let heartbeat: number | undefined;
-function wake() { port?.postMessage({ visible: !document.hidden, wake: true }); }
+function wake() { port?.postMessage({ visible: !document.hidden, peerId: getActiveDirectPeerId(), wake: true }); }
 function disconnect() {
   window.clearInterval(heartbeat);
   document.removeEventListener('visibilitychange', wake);
@@ -70,9 +95,10 @@ function startNetwork() {
         connectionState: data.broken ? 'connectionStateConnecting' : 'connectionStateReady' });
       errorStreak = data.broken ? 1 : 0;
       data.events?.forEach((event: any) => handleEvent(event, session.user_id));
+      emitPresenceStatuses(data.statuses);
     };
-    port.postMessage({ account, token: session.token, transportKey: session.transport_key, clock: session.transport_clock, visible: !document.hidden });
-    heartbeat = window.setInterval(() => port?.postMessage({ visible: !document.hidden }), 30000);
+    port.postMessage({ account, token: session.token, transportKey: session.transport_key, clock: session.transport_clock, visible: !document.hidden, peerId: getActiveDirectPeerId() });
+    heartbeat = window.setInterval(() => port?.postMessage({ visible: !document.hidden, peerId: getActiveDirectPeerId() }), 30000);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
     window.addEventListener('pagehide', disconnect);
@@ -332,8 +358,16 @@ async function pollTick() {
 
   isFetching = true;
   try {
-    const res = await bridgeFetch<{ events?: any[]; last_event_id?: number }>('sync_events', {
-      query: { since: lastEventId, limit: 150 },
+    const wantPresence = !lastPresenceFetchAt || Date.now() - lastPresenceFetchAt >= 15000;
+    const activePeerId = getActiveDirectPeerId();
+    const res = await bridgeFetch<{ events?: any[]; last_event_id?: number; statuses?: any[] }>('sync_events', {
+      query: {
+        since: lastEventId,
+        limit: 150,
+        presence: document.hidden ? 'away' : 'online',
+        ...(wantPresence ? { with_presence: 1 } : {}),
+        ...(wantPresence && activePeerId > 0 ? { peer_id: activePeerId } : {}),
+      },
     });
 
     if (errorStreak > 0) {
@@ -347,6 +381,10 @@ async function pollTick() {
       if (evId > lastEventId) lastEventId = evId;
       handleEvent(ev, session.user_id);
     });
+    if (wantPresence && Array.isArray(res?.statuses)) {
+      lastPresenceFetchAt = Date.now();
+      emitPresenceStatuses(res.statuses);
+    }
     if (typeof res?.last_event_id === 'number' && res.last_event_id > lastEventId) {
       lastEventId = res.last_event_id;
     }

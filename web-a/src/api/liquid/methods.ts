@@ -88,13 +88,35 @@ import { setActiveSyncChat, setSyncEmitter, startLiquidSync, stopLiquidSync, tri
 
 let emitter: OnApiUpdate | undefined;
 
-const AVAILABLE_REACTION_EMOJIS = ['👍', '❤', '🔥', '🥰', '👏', '😁', '🤔', '🤯', '😱', '😢', '🎉', '🤩', '🙏', '👌', '😍', '💯', '🤣', '😭', '😡', '👎'];
+const AVAILABLE_REACTION_EMOJIS = [
+  '👍', '❤', '🔥', '🥰', '👏', '😁', '🤔', '🤯', '😱', '😢',
+  '🎉', '🤩', '🙏', '👌', '😍', '💯', '🤣', '😭', '😡', '👎',
+  '😂', '🖕', '🍾', '🍌', '🥂', '😆', '😄', '😅', '😹', '🤬',
+  '🤮', '💩', '🤡', '🥱', '🥴', '🐳', '🌚', '🌭', '⚡', '🏆',
+  '💔', '🤨', '😐', '🍓', '💋', '😈', '😴', '🤓', '👻', '🎃',
+  '🙈', '😇', '😨', '🤝', '✍', '🤗', '🫡', '🎅', '🎄', '☃',
+  '💅', '🤪', '🗿', '🆒', '💘', '🙉', '🦄', '😘', '💊', '🙊',
+  '😎', '👾', '🤷', '😤', '🤠', '😏', '🥳', '❤️‍🔥', '❤️‍🩹', '🤷‍♂️',
+  '🤷‍♀️', '👨‍💻', '🧑‍💻',
+];
 
-const FALLBACK_AVAILABLE_REACTIONS: ApiAvailableReaction[] = AVAILABLE_REACTION_EMOJIS.map((emoji) => ({
-  reaction: { type: 'emoji', emoticon: emoji },
-  title: emoji,
-  isInactive: false,
-}));
+const normalizeReactionEmoji = (emoji: string) => emoji.replace(/\uFE0F/g, '');
+
+const FALLBACK_AVAILABLE_REACTIONS: ApiAvailableReaction[] = AVAILABLE_REACTION_EMOJIS.map((emoji) => {
+  const normalized = normalizeReactionEmoji(emoji);
+  const sticker = LIQUID_ANIMATED_EMOJIS.find((s) => s.emoji && normalizeReactionEmoji(s.emoji) === normalized);
+  return {
+    reaction: { type: 'emoji', emoticon: emoji },
+    title: emoji,
+    isInactive: false,
+    ...(sticker ? {
+      appearAnimation: sticker,
+      selectAnimation: sticker,
+      centerIcon: sticker,
+      aroundAnimation: sticker,
+    } : {}),
+  };
+});
 
 export function setMethodsEmitter(cb?: OnApiUpdate) {
   emitter = cb;
@@ -1618,6 +1640,7 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
     case 'deleteMessages': {
       const chat = a0?.chat as ApiChat;
       const messageIds: number[] = a0?.messageIds || [];
+      const shouldDeleteForAll = Boolean(a0?.shouldDeleteForAll);
       // Emit immediately so the powder/dust dissolve animation starts with 0ms latency
       emitter?.({
         '@type': 'deleteMessages',
@@ -1630,9 +1653,15 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
           continue;
         }
         await bridgeFetch('delete_message', {
-          body: { messageId: id, message_id: id, forEveryone: Boolean(a0?.shouldDeleteForAll) },
+          body: {
+            messageId: id,
+            message_id: id,
+            scope: shouldDeleteForAll ? 'all' : 'me',
+            forEveryone: shouldDeleteForAll,
+          },
         }).catch(() => undefined);
       }
+      triggerImmediateSync();
       return true;
     }
 
@@ -1736,33 +1765,61 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
     case 'fetchAvailableReactions':
       return FALLBACK_AVAILABLE_REACTIONS;
     case 'fetchTopReactions':
+      return FALLBACK_AVAILABLE_REACTIONS.map((r) => r.reaction);
     case 'fetchDefaultTagReactions':
       return FALLBACK_AVAILABLE_REACTIONS.slice(0, 8).map((r) => r.reaction);
 
     // ───────── Search (Privacy-safe) ─────────
     case 'searchChats': {
       const query = String(a0?.query || '').trim();
-      if (!query) return { localChats: [], localUsers: [], globalChats: [], globalUsers: [], userStatusesById: {} };
-      const res = await bridgeFetch<{ users?: any[]; groups?: any[]; channels?: any[] }>('search_users', {
-        query: { term: query },
-      });
-      const globalUsers: ApiUser[] = [];
-      const userStatusesById: Record<string, any> = {};
-      const globalChats: ApiChat[] = [];
+      if (!query) return { accountResultIds: [], globalResultIds: [] };
+      let res: { users?: any[]; groups?: any[]; channels?: any[] } | undefined;
+      try {
+        res = await bridgeFetch<{ users?: any[]; groups?: any[]; channels?: any[] }>('search_users', {
+          query: { term: query },
+        });
+      } catch {
+        return { accountResultIds: [], globalResultIds: [] };
+      }
+      const accountResultIds: string[] = [];
+      const globalResultIds: string[] = [];
       (res?.users || []).forEach((u) => {
-        const mapped = mapUser(u, meId);
-        globalUsers.push(mapped.user);
-        userStatusesById[mapped.user.id] = mapped.status;
-        globalChats.push(mapChat(u, meId));
+        const isMyContact = Boolean(Number(u.is_my_contact));
+        const mapped = mapUser({ ...u, ...(isMyContact ? { is_contact: true } : {}) }, meId);
+        const chat = mapChat(u, meId);
+        emitter?.({ '@type': 'updateUser', id: mapped.user.id, user: mapped.user });
+        emitter?.({ '@type': 'updateUserStatus', userId: mapped.user.id, status: mapped.status });
+        emitter?.({ '@type': 'updateChat', id: chat.id, chat });
+        if (isMyContact) {
+          accountResultIds.push(mapped.user.id);
+        } else {
+          globalResultIds.push(mapped.user.id);
+        }
       });
-      (res?.groups || []).forEach((g) => globalChats.push(mapChat({ type: 'group', ...g, is_not_joined: !g.group_role }, meId)));
-      (res?.channels || []).forEach((c) => globalChats.push(mapChat({ type: 'channel', ...c, is_not_joined: !c.channel_role }, meId)));
+      (res?.groups || []).forEach((g) => {
+        const chat = mapChat({ type: 'group', ...g, is_not_joined: !g.group_role }, meId);
+        emitter?.({ '@type': 'updateChat', id: chat.id, chat });
+        if (g.group_role) {
+          accountResultIds.push(chat.id);
+        } else {
+          globalResultIds.push(chat.id);
+        }
+      });
+      (res?.channels || []).forEach((c) => {
+        const chat = mapChat({ type: 'channel', ...c, is_not_joined: !c.channel_role }, meId);
+        emitter?.({ '@type': 'updateChat', id: chat.id, chat });
+        if (c.channel_role) {
+          accountResultIds.push(chat.id);
+        } else {
+          globalResultIds.push(chat.id);
+        }
+      });
+      const uniqueAccountIds = Array.from(new Set(accountResultIds));
+      const accountSet = new Set(uniqueAccountIds);
+      const uniqueGlobalIds = Array.from(new Set(globalResultIds)).filter((id) => !accountSet.has(id));
       return {
-        localChats: [],
-        localUsers: [],
-        globalChats,
-        globalUsers,
-        userStatusesById,
+        accountResultIds: uniqueAccountIds,
+        globalResultIds: uniqueGlobalIds,
       };
     }
 
@@ -1815,19 +1872,90 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       return { users, userStatusesById };
     }
 
-    case 'importContact':
+    case 'importContact': {
+      const rawIdentifier = String(a0?.phone || a0?.phoneNumber || a0?.username || '').trim().replace(/^@+/, '');
+      if (!rawIdentifier) return undefined;
+      const firstName = String(a0?.firstName || '').trim();
+      const lastName = String(a0?.lastName || '').trim();
+      const customName = [firstName, lastName].filter(Boolean).join(' ');
+      const body: Record<string, any> = /^\d+$/.test(rawIdentifier)
+        ? { contact_id: Number(rawIdentifier) }
+        : { username: rawIdentifier };
+      if (customName) {
+        body.custom_name = customName;
+      }
+      let addRes: { success?: boolean; contact_id?: number } | undefined;
+      try {
+        addRes = await bridgeFetch<{ success?: boolean; contact_id?: number }>('add_contact', { body });
+      } catch {
+        return undefined;
+      }
+      const contactId = Number(addRes?.contact_id || 0);
+      if (!contactId || contactId === meId) return undefined;
+      try {
+        const profileRes = await bridgeFetch<{ profile?: any }>('user_profile', { query: { user_id: contactId } });
+        if (profileRes?.profile) {
+          const mergedProfile = {
+            ...profileRes.profile,
+            is_contact: true,
+            ...(customName ? { full_name: customName } : {}),
+          };
+          const { user, status } = mapUser(mergedProfile, meId);
+          const chat = mapChat(mergedProfile, meId);
+          emitter?.({ '@type': 'updateUser', id: user.id, user });
+          emitter?.({ '@type': 'updateUserStatus', userId: user.id, status });
+          emitter?.({ '@type': 'updateChat', id: chat.id, chat });
+          return user.id;
+        }
+      } catch {
+        // Fallback minimal user/chat update if profile fetch fails
+      }
+      const fallbackId = userPeerId(contactId);
+      const isUsername = !/^\d+$/.test(rawIdentifier);
+      const fallbackUser: ApiUser = {
+        id: fallbackId,
+        isMin: false,
+        isContact: true,
+        type: 'userTypeRegular',
+        firstName: firstName || rawIdentifier,
+        lastName: lastName || undefined,
+        usernames: isUsername ? [{ username: rawIdentifier, isEditable: true, isActive: true }] : undefined,
+        hasUsername: isUsername,
+        phoneNumber: '',
+        color: { type: 'regular', color: contactId % 7 },
+      };
+      emitter?.({ '@type': 'updateUser', id: fallbackId, user: fallbackUser });
+      emitter?.({
+        '@type': 'updateChat',
+        id: fallbackId,
+        chat: {
+          id: fallbackId,
+          type: 'chatTypePrivate',
+          title: customName || rawIdentifier,
+          usernames: fallbackUser.usernames,
+          hasUsername: fallbackUser.hasUsername,
+          isListed: true,
+        },
+      });
+      return fallbackId;
+    }
+
     case 'updateContact': {
       const uid = Number(a0?.id || a0?.userId || 0);
-      if (uid > 0) {
-        await bridgeFetch('add_contact', { body: { contact_user_id: uid, custom_name: a0?.firstName || '' } });
+      if (uid <= 0) return false;
+      const customName = [String(a0?.firstName || '').trim(), String(a0?.lastName || '').trim()].filter(Boolean).join(' ');
+      try {
+        await bridgeFetch('add_contact', { body: { contact_id: uid, custom_name: customName } });
+        return true;
+      } catch {
+        return false;
       }
-      return true;
     }
 
     case 'deleteContact': {
       const uid = Number(a0?.id || a0?.userId || 0);
       if (uid > 0) {
-        await bridgeFetch('delete_contact', { body: { contact_user_id: uid } });
+        await bridgeFetch('delete_contact', { body: { contact_id: uid } });
       }
       return true;
     }

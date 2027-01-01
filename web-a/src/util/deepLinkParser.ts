@@ -1,7 +1,7 @@
 import type { ThreadId } from '../types';
 
 import {
-  RE_TG_LINK, RE_TME_LINK, TME_WEB_DOMAINS, WALLET_SEND_LINK_DOMAIN,
+  getAppBaseUrl, RE_TG_LINK, RE_TME_LINK, TME_WEB_DOMAINS, WALLET_SEND_LINK_DOMAIN,
 } from '../config';
 import { MAX_COINS } from '../lib/ton/cell';
 import { IS_BAD_URL_PARSER } from './browser/globalEnvironment';
@@ -238,8 +238,38 @@ const RE_GRAMS_AMOUNT = /^\d+(\.\d{1,9})?$/;
 export const RE_TON_TRANSFER_LINK = /^ton:\/\/transfer(?:[/?#]|$)/i;
 
 // A `tc:` link is only followed as a platform deep link, never from message content
+function parseSelfHostedShareLink(link: string): DeepLink | undefined {
+  if (typeof window === 'undefined' || !window.location?.origin) return undefined;
+  try {
+    const parsed = new URL(link, window.location.href);
+    const base = getAppBaseUrl();
+    if (!base || parsed.origin !== window.location.origin) return undefined;
+    if (!parsed.hash.startsWith('#@')) return undefined;
+    const raw = parsed.hash.slice(2);
+    const match = raw.match(/^([A-Za-z0-9_]{3,32})(?:\/(\d+))?(?:\/(\d+))?(?:\?.*)?$/);
+    if (!match) return undefined;
+    const username = match[1];
+    const messageId = match[3] || match[2];
+    if (messageId) {
+      return buildPublicMessageLink({
+        username,
+        messageId,
+        threadId: match[3] ? match[2] : undefined,
+      });
+    }
+    return buildPublicUsernameOrBotLink({ username });
+  } catch {
+    return undefined;
+  }
+}
+
 export function isDeepLink(link: string): boolean {
-  return Boolean(link.match(RE_TME_LINK) || link.match(RE_TG_LINK) || link.match(RE_TON_TRANSFER_LINK));
+  return Boolean(
+    link.match(RE_TME_LINK)
+    || link.match(RE_TG_LINK)
+    || link.match(RE_TON_TRANSFER_LINK)
+    || parseSelfHostedShareLink(link),
+  );
 }
 
 export function isWalletTransferLink(link: string) {
@@ -247,6 +277,10 @@ export function isWalletTransferLink(link: string) {
 }
 
 export function tryParseDeepLink(link: string): DeepLink | undefined {
+  const selfHosted = parseSelfHostedShareLink(link);
+  if (selfHosted) {
+    return selfHosted;
+  }
   if (!isDeepLink(link)) {
     return undefined;
   }

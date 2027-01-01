@@ -409,7 +409,23 @@ export const RE_MENTION_TEMPLATE = '(@[\\w\\d_-]+)';
 export const RE_TG_LINK = /^tg:(\/\/)?/i;
 export const RE_TME_LINK = /^(https?:\/\/)?(?:([-a-zA-Z0-9@:%_+~#=]{1,32}\.)?t\.me|telegram\.(?:me|dog))(?=[:/?#]|$)/i;
 export const RE_TELEGRAM_LINK = /^(https?:\/\/)?telegram\.org\//i;
-export const TME_LINK_PREFIX = 'https://t.me/';
+export function getAppBaseUrl(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    const pathname = window.location.pathname
+      .replace(/\/assets\/.*$/, '/')
+      .replace(/\/[^/]*\.[a-zA-Z0-9]+$/, '/');
+    const normalizedPath = pathname.endsWith('/') ? pathname : `${pathname}/`;
+    return `${window.location.origin}${normalizedPath}`;
+  }
+  return '';
+}
+
+export function getPublicShareLinkPrefix(): string {
+  const base = getAppBaseUrl();
+  return base ? `${base}#@` : 'https://t.me/';
+}
+
+export const TME_LINK_PREFIX = getPublicShareLinkPrefix();
 export const BOT_FATHER_USERNAME = 'botfather';
 // Gram Wallet
 export const WALLET_BOT_USERNAME = 'walt';

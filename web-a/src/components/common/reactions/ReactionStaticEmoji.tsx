@@ -1,3 +1,4 @@
+import { reactionAsset } from './reactionAsset';
 import type { FC } from '../../../lib/teact/teact';
 import { memo, useMemo } from '../../../lib/teact/teact';
 
@@ -69,6 +70,19 @@ const ReactionStaticEmoji: FC<OwnProps> = ({
   if (shouldReplaceWithHeartIcon) {
     return (
       <Icon name="heart" className="ReactionStaticEmoji" style={`font-size: ${size}px; width: ${size}px`} />
+    );
+  }
+
+  if (reaction.type === 'emoji') {
+    return (
+      <img
+        className={buildClassName('ReactionStaticEmoji', className)}
+        src={reactionAsset(reaction.emoticon)}
+        aria-label={reaction.emoticon}
+        alt=""
+        draggable={false}
+        style={size ? `width:${size}px;height:${size}px` : 'width:1.1em;height:1.1em'}
+      />
     );
   }
 

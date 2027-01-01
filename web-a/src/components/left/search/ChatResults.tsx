@@ -69,7 +69,7 @@ type StateProps = {
   suggestedChannelIds?: string[];
 };
 
-const MIN_QUERY_LENGTH_FOR_GLOBAL_SEARCH = 4;
+const MIN_QUERY_LENGTH_FOR_GLOBAL_SEARCH = 3;
 const LESS_LIST_ITEMS_AMOUNT = 5;
 const INTERSECTION_THROTTLE = 200;
 

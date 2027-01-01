@@ -183,16 +183,19 @@ export function mapUserStatus(row: any): ApiUserStatus {
   if (row?.last_seen_hidden) {
     return { type: 'userStatusRecently' };
   }
-  if (row?.status === 'online') {
+  const hasTs = Boolean(row?.last_seen || row?.last_seen_unix);
+  const ts = hasTs ? parseDbTimestamp(row.last_seen, row.last_seen_unix) : undefined;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (row?.status === 'online' && (!ts || nowSec - ts <= 120)) {
     return {
       type: 'userStatusOnline',
-      expires: Math.floor(Date.now() / 1000) + 120,
+      expires: (ts || nowSec) + 95,
     };
   }
-  if (row?.last_seen) {
+  if (ts) {
     return {
       type: 'userStatusOffline',
-      wasOnline: parseDbTimestamp(row.last_seen),
+      wasOnline: ts,
     };
   }
   return { type: 'userStatusRecently' };
@@ -488,6 +491,7 @@ export function mapChatFullInfoFromManage(kind: 'group' | 'channel', data: any):
     members,
     adminMembersById,
     canViewMembers: true,
+    enabledReactions: { type: 'all' },
     slowMode: kind === 'group' && Number(info.slow) > 0 ? { seconds: Number(info.slow) } : undefined,
     requestsPending: Number(info.requests_pending || joinRequests.length || 0),
     recentRequesterIds: joinRequests.slice(0, 3).map((j: any) => j.userId),

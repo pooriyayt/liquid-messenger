@@ -12,6 +12,9 @@ let running = false;
 let timer = 0;
 let failures = 0;
 let pending = false;
+let lastPresenceFetchAt = 0;
+let forcePresence = true;
+let activePeerId = 0;
 
 const shared = 'onconnect' in self;
 let leader = shared;
@@ -20,6 +23,22 @@ let peerActiveUntil = 0;
 function broadcast(data: unknown) {
   clients.forEach((_, port) => port.postMessage(data));
   channel?.postMessage({ data });
+}
+function sendOfflineBeacon() {
+  if (!endpoint || !account || !token || !transportKey) return;
+  try {
+    const params = new URLSearchParams({ action: 'update_status' });
+    const exchange = protectRequest({
+      token, user_id: Number(account), transport_key: transportKey, transport_clock: clock,
+    }, params, 'POST', { status: 'offline' });
+    void fetch(endpoint, {
+      method: 'POST', body: exchange.body,
+      headers: { 'X-Liquid-Account': account, 'X-Dialog-Token': token },
+      cache: 'no-store', credentials: 'same-origin', keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // ignore beacon errors
+  }
 }
 function coordinate() {
   if (shared || channel) return;
@@ -32,7 +51,8 @@ function coordinate() {
   channel.onmessage = ({ data }) => {
     if (leader) {
       if (data.visible) peerActiveUntil = Date.now() + 40000;
-      if (data.wake) schedule(120);
+      if (typeof data.peerId === 'number') activePeerId = data.peerId;
+      if (data.wake) { forcePresence = true; schedule(120); }
     } else if (data.data) {
       if (data.data.cursor !== undefined) cursor = data.data.cursor;
       clients.forEach((_, port) => port.postMessage(data.data));
@@ -40,6 +60,7 @@ function coordinate() {
   };
   void navigator.locks.request(key, () => {
     leader = true;
+    forcePresence = true;
     schedule(80);
     return new Promise<void>(() => {});
   });
@@ -56,8 +77,15 @@ async function poll() {
   }
   if (!clients.size) return;
   running = true;
+  const active = peerActiveUntil > Date.now() || Array.from(clients.values()).some((state) => state.visible);
+  const wantPresence = forcePresence || Date.now() - lastPresenceFetchAt >= 15000;
   const url = new URL(endpoint);
   url.searchParams.set('action', 'sync_events');
+  url.searchParams.set('presence', active ? 'online' : 'away');
+  if (wantPresence) {
+    url.searchParams.set('with_presence', '1');
+    if (activePeerId > 0) url.searchParams.set('peer_id', String(activePeerId));
+  }
   if (cursor === undefined) url.searchParams.set('cursor_only', '1');
   else {
     url.searchParams.set('since', String(cursor));
@@ -83,23 +111,35 @@ async function poll() {
     const data = await (await exchange.open(res)).json();
     if (data.success === false) throw new Error();
     const events = Array.isArray(data.events) ? data.events : [];
+    const statuses = Array.isArray(data.statuses) ? data.statuses : undefined;
+    if (wantPresence && statuses) {
+      lastPresenceFetchAt = Date.now();
+      forcePresence = false;
+    }
     cursor = Math.max(cursor || 0, Number(data.last_event_id || 0), ...events.map((e: any) => Number(e.event_id || 0)));
     failures = 0;
-    broadcast({ events, cursor });
+    broadcast({ events, cursor, statuses });
   } catch {
     failures++;
     if (failures >= 2) broadcast({ broken: true });
   } finally {
     clearTimeout(timeout);
     running = false;
-    const active = peerActiveUntil > Date.now() || Array.from(clients.values()).some((state) => state.visible);
-    schedule(failures ? Math.min(15000, 3000 * failures) : pending ? 200 : active ? 2200 : 6000);
+    const stillActive = peerActiveUntil > Date.now() || Array.from(clients.values()).some((state) => state.visible);
+    schedule(failures ? Math.min(15000, 3000 * failures) : pending ? 200 : stillActive ? 2200 : 6000);
     pending = false;
   }
 }
 function connect(port: MessagePort) {
   port.onmessage = ({ data }) => {
-    if (data.close) { clients.delete(port); port.close(); return; }
+    if (data.close) {
+      clients.delete(port);
+      port.close();
+      if (!clients.size && leader) {
+        sendOfflineBeacon();
+      }
+      return;
+    }
     if (data.account) {
       if (account && account !== data.account) return;
       account = data.account;
@@ -108,12 +148,18 @@ function connect(port: MessagePort) {
       clock = data.clock;
       endpoint = new URL('./bridge.php', self.location.href).href;
     }
+    if (typeof data.peerId === 'number') {
+      activePeerId = data.peerId;
+    }
     if (!account) return;
     coordinate();
-    if (!leader) channel?.postMessage({ visible: data.visible, wake: data.wake });
+    if (!leader) channel?.postMessage({ visible: data.visible, wake: data.wake, peerId: data.peerId });
     const fresh = !clients.size;
     clients.set(port, { visible: data.visible, seen: Date.now() });
-    if (fresh || data.wake) schedule(80);
+    if (fresh || data.wake) {
+      forcePresence = true;
+      schedule(80);
+    }
   };
 }
 if (shared) (self as any).onconnect = (e: MessageEvent) => connect(e.ports[0]);

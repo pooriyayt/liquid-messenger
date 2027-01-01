@@ -15,6 +15,7 @@ import { getCurrentTabId } from '../../../util/establishMultitabRole';
 import { shouldClosePaymentModal } from '../../../util/getReadableErrorText';
 import { retryLocalization } from '../../../util/localization';
 import { getAccountsInfo, getAccountSlotUrl } from '../../../util/multiaccount';
+import { consumeInitialUsernameLink } from '../../../util/routing';
 import { setServerTimeOffset } from '../../../util/serverTime';
 import { updateSessionUserId } from '../../../util/sessions';
 import { finishWebLogin, rejectWebLogin } from '../../../util/webLogin';
@@ -207,6 +208,17 @@ function onUpdateAuthorizationState<T extends GlobalState>(global: T, update: Ap
         }, tabId);
       });
       setGlobal(global);
+
+      const initialUsernameLink = consumeInitialUsernameLink();
+      if (initialUsernameLink) {
+        window.setTimeout(() => {
+          getActions().openChatByUsername({
+            username: initialUsernameLink.username,
+            threadId: initialUsernameLink.threadId,
+            messageId: initialUsernameLink.messageId,
+          });
+        }, 150);
+      }
 
       break;
     }

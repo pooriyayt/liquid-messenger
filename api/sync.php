@@ -34,6 +34,62 @@ switch ($action) {
         lc_dispatch_scheduled_messages($conn, 25);
         $conn->query("DELETE FROM chat_activity WHERE expires_at < NOW()");
 
+        $presenceParam = isset($_GET['presence']) ? strtolower(trim((string) $_GET['presence'])) : '';
+        if ($presenceParam === 'online') {
+            lc_touch_presence($userId, $conn, 'online');
+        } elseif ($presenceParam === 'offline') {
+            lc_touch_presence($userId, $conn, 'offline');
+        }
+
+        $statuses = null;
+        if (!empty($_GET['with_presence'])) {
+            $peerIdParam = isset($_GET['peer_id']) && is_numeric($_GET['peer_id']) ? (int) $_GET['peer_id'] : 0;
+            $sStmt = $conn->prepare(
+                "SELECT u.user_id, u.status, u.last_seen,
+                        TIMESTAMPDIFF(SECOND, u.last_seen, NOW()) AS last_seen_age,
+                        us.last_seen_privacy, us.last_seen_selected,
+                        EXISTS(SELECT 1 FROM contacts c WHERE c.user_id = u.user_id AND c.contact_user_id = ?) AS is_contact
+                 FROM users u
+                 LEFT JOIN user_settings us ON us.user_id = u.user_id
+                 WHERE u.user_id = ?
+                    OR u.user_id IN (
+                        SELECT contact_user_id FROM contacts WHERE user_id = ?
+                        UNION
+                        SELECT CASE WHEN sender_id = ? THEN receiver_id ELSE sender_id END
+                        FROM messages
+                        WHERE (sender_id = ? OR receiver_id = ?) AND group_id IS NULL AND channel_id IS NULL AND receiver_id IS NOT NULL
+                    )
+                    OR (? > 0 AND u.user_id = ?)
+                 LIMIT 200"
+            );
+            $statuses = [];
+            if ($sStmt) {
+                $sStmt->bind_param("iiiiiiii", $userId, $userId, $userId, $userId, $userId, $userId, $peerIdParam, $peerIdParam);
+                if ($sStmt->execute()) {
+                    $sRes = $sStmt->get_result();
+                    while ($sRow = $sRes->fetch_assoc()) {
+                        $tUid = (int) $sRow['user_id'];
+                        $canView = canViewLastSeen(
+                            $userId,
+                            $tUid,
+                            $sRow['last_seen_privacy'] ?? 'everyone',
+                            $sRow['last_seen_selected'] ?? '[]',
+                            !empty($sRow['is_contact'])
+                        );
+                        lc_normalize_presence($sRow, $canView);
+                        $statuses[] = [
+                            'user_id' => $tUid,
+                            'status' => $sRow['status'],
+                            'last_seen' => $sRow['last_seen'],
+                            'last_seen_unix' => $sRow['last_seen_unix'],
+                            'last_seen_hidden' => $sRow['last_seen_hidden'],
+                        ];
+                    }
+                }
+                $sStmt->close();
+            }
+        }
+
         $since = isset($_GET['since']) && is_numeric($_GET['since']) ? (int) $_GET['since'] : 0;
         $cursorOnly = !empty($_GET['cursor_only']);
         $limit = isset($_GET['limit']) && is_numeric($_GET['limit']) ? (int) $_GET['limit'] : 200;
@@ -48,11 +104,15 @@ switch ($action) {
             if ($row = $result->fetch_assoc()) {
                 $lastEventId = (int) ($row['max_id'] ?? 0);
             }
-            echo json_encode([
+            $resp = [
                 'success' => true,
                 'last_event_id' => $lastEventId,
                 'events' => []
-            ]);
+            ];
+            if ($statuses !== null) {
+                $resp['statuses'] = $statuses;
+            }
+            echo json_encode($resp);
             exit;
         }
 
@@ -89,11 +149,15 @@ switch ($action) {
             }
         }
 
-        echo json_encode([
+        $resp = [
             'success' => true,
             'last_event_id' => $lastEventId,
             'events' => $events
-        ]);
+        ];
+        if ($statuses !== null) {
+            $resp['statuses'] = $statuses;
+        }
+        echo json_encode($resp);
         break;
     case 'cleanup_expired':
         header('Content-Type: application/json');

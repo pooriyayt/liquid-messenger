@@ -27,7 +27,7 @@ import {
   SUPPORTED_AUDIO_CONTENT_TYPES,
   SUPPORTED_PHOTO_CONTENT_TYPES,
   SUPPORTED_VIDEO_CONTENT_TYPES,
-  TME_LINK_PREFIX,
+  getAppBaseUrl, getPublicShareLinkPrefix, TME_LINK_PREFIX,
   VERIFICATION_CODES_USER_ID,
   VIDEO_STICKER_MIME_TYPE,
   WEB_APP_PLATFORM,
@@ -500,7 +500,8 @@ export function getMessageLink(peer: ApiPeer, topicId?: ThreadId, messageId?: nu
   const chatPart = chatUsername || `c/${normalizedId}`;
   const topicPart = topicId && topicId !== MAIN_THREAD_ID ? `/${topicId}` : '';
   const messagePart = messageId ? `/${messageId}` : '';
-  return `${TME_LINK_PREFIX}${chatPart}${topicPart}${messagePart}`;
+  const prefix = chatUsername ? getPublicShareLinkPrefix() : `${getAppBaseUrl() || TME_LINK_PREFIX}#`;
+  return `${prefix}${chatPart}${topicPart}${messagePart}`;
 }
 
 export function splitMessagesForForwarding(messages: ApiMessage[], limit: number): ApiMessage[][] {

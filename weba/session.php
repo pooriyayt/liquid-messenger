@@ -38,6 +38,7 @@ if (is_file($migrationFile)) {
 $clock = $conn->query('SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW()) AS seconds');
 $offset = $clock ? (int) ($clock->fetch_assoc()['seconds'] ?? 0) : 0;
 $settings = getUserSettings((int) $u['user_id'], $conn);
+lc_touch_presence((int) $u['user_id'], $conn, 'online');
 $safeUsername = lc_is_email_like_username($u['username'] ?? '') ? '' : (string) ($u['username'] ?? '');
 $emojiStatus = null;
 $esStmt = @$conn->prepare('SELECT emoji_status FROM user_settings WHERE user_id = ? LIMIT 1');
