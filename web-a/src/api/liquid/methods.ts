@@ -34,6 +34,7 @@ import {
 import { getLiquidLangPack, getLiquidLanguage, LIQUID_LANGUAGES } from './languages';
 import { LIQUID_CHAT_THEMES } from './localThemes';
 import {
+  avatarIdForPic,
   avatarUrlForPic,
   buildPrivacySettings,
   channelPeerId,
@@ -786,6 +787,17 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
         body: { op: 'list', kind: parsed.kind, id: parsed.id },
       });
       const fullInfo: ApiChatFullInfo = mapChatFullInfoFromManage(parsed.kind, res);
+      if (res?.info?.pic) {
+        const picUrl = avatarUrlForPic(res.info.pic);
+        if (picUrl) {
+          const avatarPhotoId = avatarIdForPic('lc_av', chat.id, res.info.pic);
+          registerMediaUrl(`avatar${chat.id}`, picUrl, 'image/jpeg');
+          registerMediaUrl(`photo${avatarPhotoId}`, picUrl, 'image/jpeg');
+          emitter?.({ '@type': 'updateChat', id: chat.id, chat: { avatarPhotoId } });
+        } else {
+          emitter?.({ '@type': 'updateChat', id: chat.id, chat: { avatarPhotoId: undefined } });
+        }
+      }
       const users: ApiUser[] = [];
       const userStatusesById: Record<string, any> = {};
       (res?.list || []).forEach((m: any) => {
@@ -996,6 +1008,43 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
       const parsed = parsePeerId(chat.id);
       if (parsed.kind !== 'direct') {
         await bridgeFetch('manage', { body: { op: 'save', kind: parsed.kind, id: parsed.id, title: String(a0?.title || '') } });
+      }
+      return true;
+    }
+
+    case 'editChatPhoto': {
+      const chat = a0?.chat as ApiChat;
+      if (!chat?.id) return false;
+      const parsed = parsePeerId(chat.id);
+      if (parsed.kind === 'direct') return false;
+      const rawPhoto = a0?.photo;
+      const blob: Blob | undefined = rawPhoto instanceof Blob
+        ? rawPhoto
+        : (rawPhoto?.file instanceof Blob ? rawPhoto.file : undefined);
+
+      if (!blob) {
+        await bridgeFetch('manage', {
+          body: { op: 'set_photo', kind: parsed.kind, id: parsed.id, remove: 1 },
+        });
+        emitter?.({ '@type': 'updateChat', id: chat.id, chat: { avatarPhotoId: undefined } });
+        return true;
+      }
+
+      const mime = (blob.type || '').toLowerCase();
+      const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : mime.includes('gif') ? 'gif' : 'jpg';
+      const fd = new FormData();
+      fd.append('op', 'set_photo');
+      fd.append('kind', parsed.kind);
+      fd.append('id', String(parsed.id));
+      fd.append('chat_pic', blob, `chat_avatar.${ext}`);
+      const res = await bridgeFetch<any>('manage', { body: fd });
+      if (!res?.pic) return false;
+      const picUrl = avatarUrlForPic(res.pic);
+      if (picUrl) {
+        const avatarPhotoId = avatarIdForPic('lc_av', chat.id, res.pic);
+        registerMediaUrl(`avatar${chat.id}`, picUrl, mime || 'image/jpeg');
+        registerMediaUrl(`photo${avatarPhotoId}`, picUrl, mime || 'image/jpeg');
+        emitter?.({ '@type': 'updateChat', id: chat.id, chat: { avatarPhotoId } });
       }
       return true;
     }
@@ -1782,14 +1831,59 @@ export async function dispatchLiquidMethod(name: string, args: any[]): Promise<a
     }
 
     case 'uploadProfilePhoto': {
-      const file: Blob | undefined = a0;
-      if (!file) return undefined;
+      const raw = a0;
+      const blob: Blob | undefined = raw instanceof Blob
+        ? raw
+        : (raw?.photo?.file instanceof Blob
+          ? raw.photo.file
+          : (raw?.photo instanceof Blob
+            ? raw.photo
+            : (raw?.file instanceof Blob ? raw.file : undefined)));
+      if (!blob) return undefined;
+      const mime = (blob.type || '').toLowerCase();
+      const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : mime.includes('gif') ? 'gif' : 'jpg';
       const fd = new FormData();
-      fd.append('profile_pic', file, 'avatar.jpg');
+      fd.append('profile_pic', blob, `avatar.${ext}`);
       const res = await bridgeFetch<any>('update_profile_pic', { body: fd });
-      if (res?.profile_pic) {
-        registerMediaUrl(`avatar${userPeerId(meId)}`, avatarUrlForPic(res.profile_pic), 'image/jpeg');
+      if (!res?.profile_pic) return undefined;
+      const selfId = userPeerId(meId);
+      const picUrl = avatarUrlForPic(res.profile_pic);
+      const sessionObj = getLiquidSession();
+      if (sessionObj) {
+        sessionObj.profile_pic = String(res.profile_pic);
       }
+      if (!picUrl) return undefined;
+      const avatarPhotoId = avatarIdForPic('lc_av', selfId, res.profile_pic);
+      registerMediaUrl(`avatar${selfId}`, picUrl, mime || 'image/jpeg');
+      registerMediaUrl(`photo${avatarPhotoId}`, picUrl, mime || 'image/jpeg');
+      emitter?.({
+        '@type': 'updateUser',
+        id: selfId,
+        user: { avatarPhotoId },
+      });
+      return {
+        photo: {
+          mediaType: 'photo',
+          id: avatarPhotoId,
+          date: Math.floor(Date.now() / 1000),
+          sizes: [{ type: 'm', width: 320, height: 320 }],
+          isVideo: false,
+        },
+      };
+    }
+
+    case 'deleteProfilePhotos': {
+      await bridgeFetch<any>('update_profile_pic', { body: { op: 'remove' } });
+      const selfId = userPeerId(meId);
+      const sessionObj = getLiquidSession();
+      if (sessionObj) {
+        sessionObj.profile_pic = 'default.png';
+      }
+      emitter?.({
+        '@type': 'updateUser',
+        id: selfId,
+        user: { avatarPhotoId: undefined },
+      });
       return true;
     }
 

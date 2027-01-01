@@ -5020,6 +5020,30 @@ switch ($action) {
         }
 
         $userId = (int) $_SESSION['user_id'];
+        $removeOp = (($_POST['op'] ?? '') === 'remove');
+        if (!$removeOp && defined('LC_TRANSPORT_BODY') && LC_TRANSPORT_BODY !== '') {
+            $bodyJson = json_decode(LC_TRANSPORT_BODY, true);
+            if (is_array($bodyJson) && (($bodyJson['op'] ?? '') === 'remove' || !empty($bodyJson['remove']))) {
+                $removeOp = true;
+            }
+        }
+        if ($removeOp) {
+            $res = Auth::updateProfilePic($userId, 'default.png', $conn);
+            if ($res['success']) {
+                $_SESSION['profile_pic'] = 'default.png';
+                echo json_encode([
+                    'success' => true,
+                    'message' => 'Profile picture removed',
+                    'profile_pic' => 'default.png',
+                    'image_url' => ''
+                ]);
+            } else {
+                http_response_code(500);
+                echo json_encode(['success' => false, 'message' => $res['message']]);
+            }
+            exit;
+        }
+
         $maxBytes = defined('MAX_UPLOAD_BYTES') ? MAX_UPLOAD_BYTES : (100 * 1024 * 1024);
 
         if (!isset($_FILES['profile_pic']) || $_FILES['profile_pic']['error'] !== UPLOAD_ERR_OK) {
@@ -5034,20 +5058,30 @@ switch ($action) {
             exit;
         }
 
-        $allowedExts = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
-        $origName = $_FILES['profile_pic']['name'];
-        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
-        if (!in_array($ext, $allowedExts, true)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Invalid image format (JPG, PNG, GIF, WEBP only)']);
-            exit;
-        }
-
         $tmpName = $_FILES['profile_pic']['tmp_name'];
         $imgInfo = @getimagesize($tmpName);
         if ($imgInfo === false) {
             http_response_code(400);
             echo json_encode(['success' => false, 'message' => 'Invalid or corrupt image file']);
+            exit;
+        }
+
+        $mimeToExt = [
+            'image/jpeg' => 'jpg',
+            'image/jpg' => 'jpg',
+            'image/png' => 'png',
+            'image/gif' => 'gif',
+            'image/webp' => 'webp',
+        ];
+        $allowedExts = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+        $origName = (string) ($_FILES['profile_pic']['name'] ?? '');
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+        if (!in_array($ext, $allowedExts, true)) {
+            $ext = $mimeToExt[strtolower((string) ($imgInfo['mime'] ?? ''))] ?? '';
+        }
+        if (!in_array($ext, $allowedExts, true)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Invalid image format (JPG, PNG, GIF, WEBP only)']);
             exit;
         }
 

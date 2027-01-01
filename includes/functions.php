@@ -1069,6 +1069,57 @@ function lc_hash_token($token) {
     return hash('sha256', $token);
 }
 
+if (!defined('LC_SESSION_LIFETIME')) {
+    define('LC_SESSION_LIFETIME', 86400 * 365);
+}
+
+function lc_ua_family($userAgent) {
+    $ua = (string) $userAgent;
+    if ($ua === '') {
+        return '';
+    }
+    $os = 'other';
+    if (stripos($ua, 'Android') !== false) $os = 'android';
+    elseif (stripos($ua, 'iPhone') !== false || stripos($ua, 'iPad') !== false || stripos($ua, 'iPod') !== false) $os = 'ios';
+    elseif (stripos($ua, 'Windows') !== false) $os = 'windows';
+    elseif (stripos($ua, 'Macintosh') !== false || stripos($ua, 'Mac OS') !== false) $os = 'mac';
+    elseif (stripos($ua, 'Linux') !== false) $os = 'linux';
+
+    $browser = 'other';
+    if (stripos($ua, 'Edg/') !== false) $browser = 'edge';
+    elseif (stripos($ua, 'OPR/') !== false || stripos($ua, 'Opera') !== false) $browser = 'opera';
+    elseif (stripos($ua, 'Firefox/') !== false || stripos($ua, 'FxiOS/') !== false) $browser = 'firefox';
+    elseif (stripos($ua, 'Chrome/') !== false || stripos($ua, 'CriOS/') !== false) $browser = 'chrome';
+    elseif (stripos($ua, 'Safari/') !== false) $browser = 'safari';
+
+    return $os . '|' . $browser;
+}
+
+function lc_refresh_php_session_cookie() {
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return;
+    }
+    $sid = session_id();
+    if ($sid === '' || headers_sent()) {
+        return;
+    }
+    // Only emit Set-Cookie once per request
+    static $refreshed = false;
+    if ($refreshed) {
+        return;
+    }
+    $refreshed = true;
+    $params = session_get_cookie_params();
+    setcookie(session_name(), $sid, [
+        'expires' => time() + LC_SESSION_LIFETIME,
+        'path' => $params['path'] ?? '/',
+        'domain' => $params['domain'] ?? '',
+        'secure' => lc_is_https_request() || !empty($params['secure']),
+        'httponly' => true,
+        'samesite' => $params['samesite'] ?? 'Lax',
+    ]);
+}
+
 function lc_generate_session_token() {
     return bin2hex(random_bytes(32));
 }
@@ -1085,7 +1136,7 @@ function lc_set_session_cookie($token) {
     if (!$token) {
         return;
     }
-    lc_set_cookie_value('lc_session', $token, time() + (86400 * 45), true);
+    lc_set_cookie_value('lc_session', $token, time() + LC_SESSION_LIFETIME, true);
 }
 
 function lc_get_device_token_cookie() {
@@ -1096,7 +1147,7 @@ function lc_set_device_token_cookie($token) {
     if (!$token) {
         return;
     }
-    lc_set_cookie_value('lc_device_token', $token, time() + (86400 * 45), true);
+    lc_set_cookie_value('lc_device_token', $token, time() + LC_SESSION_LIFETIME, true);
 }
 
 function lc_revoke_session_by_id($sessionId, $conn) {
@@ -1155,6 +1206,7 @@ function lc_register_user_session($userId, $conn) {
     $stmt->execute();
     lc_set_session_cookie($token);
     lc_set_device_token_cookie($deviceToken);
+    lc_refresh_php_session_cookie();
     return $token;
 }
 
@@ -1179,6 +1231,98 @@ function lc_revoke_session_by_token($token, $conn, $userId = null) {
     }
     $stmt->execute();
     return $stmt->affected_rows > 0;
+}
+
+function lc_restore_user_session($conn) {
+    if (!$conn || !($conn instanceof mysqli)) {
+        return false;
+    }
+    $token = lc_get_session_cookie();
+    $deviceToken = lc_get_device_token_cookie();
+    if (!$token || !$deviceToken) {
+        return false;
+    }
+    ensureUserSessionSchema($conn);
+    $hash = lc_hash_token($token);
+    $deviceHash = lc_hash_token($deviceToken);
+    if (!$hash || !$deviceHash) {
+        return false;
+    }
+    $stmt = $conn->prepare(
+        "SELECT id, user_id, device_id, device_token_hash, user_agent, revoked_at
+         FROM user_sessions
+         WHERE session_token_hash = ? LIMIT 1"
+    );
+    if (!$stmt) {
+        return false;
+    }
+    $stmt->bind_param("s", $hash);
+    $stmt->execute();
+    $result = $stmt->get_result();
+    if ($result->num_rows === 0) {
+        return false;
+    }
+    $row = $result->fetch_assoc();
+    if (!empty($row['revoked_at'])) {
+        return false;
+    }
+    $storedDeviceHash = (string) ($row['device_token_hash'] ?? '');
+    if ($storedDeviceHash === '' || !hash_equals($storedDeviceHash, $deviceHash)) {
+        return false;
+    }
+    $storedUa = (string) ($row['user_agent'] ?? '');
+    $currentUa = substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 255);
+    if ($storedUa !== '' && $currentUa !== '' && lc_ua_family($storedUa) !== lc_ua_family($currentUa)) {
+        return false;
+    }
+    $userId = (int) $row['user_id'];
+    if ($userId <= 0) {
+        return false;
+    }
+    $deviceId = getDeviceIdFromCookie() ?: (string) ($row['device_id'] ?? '');
+    if ($deviceId !== '' && isDeviceRevoked($userId, $deviceId, $conn)) {
+        lc_revoke_session_by_id((int) $row['id'], $conn);
+        return false;
+    }
+    $uStmt = $conn->prepare("SELECT * FROM users WHERE user_id = ? LIMIT 1");
+    if (!$uStmt) {
+        return false;
+    }
+    $uStmt->bind_param("i", $userId);
+    $uStmt->execute();
+    $uRes = $uStmt->get_result();
+    if ($uRes->num_rows !== 1) {
+        return false;
+    }
+    $user = normalizeProfileRow($uRes->fetch_assoc());
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+    if (!headers_sent()) {
+        @session_regenerate_id(true);
+    }
+    $_SESSION['user_id'] = (int) $user['user_id'];
+    $_SESSION['username'] = $user['username'];
+    $_SESSION['email'] = $user['email'];
+    $_SESSION['full_name'] = $user['full_name'];
+    $newPhpSessionId = session_id();
+    $ip = lc_get_client_ip();
+    $ipHash = $ip ? hash('sha256', $ip) : null;
+    $upd = $conn->prepare(
+        "UPDATE user_sessions
+         SET php_session_id = ?, user_agent = ?, ip_address = ?, ip_hash = ?, last_active = NOW()
+         WHERE id = ?"
+    );
+    if ($upd) {
+        $sid = (int) $row['id'];
+        $upd->bind_param("ssssi", $newPhpSessionId, $currentUa, $ip, $ipHash, $sid);
+        $upd->execute();
+    }
+    // Sliding 1-year expiration so active devices stay logged in like Telegram.
+    lc_set_session_cookie($token);
+    lc_set_device_token_cookie($deviceToken);
+    lc_refresh_php_session_cookie();
+    return true;
 }
 
 function lc_validate_user_session($userId, $conn) {
@@ -1211,48 +1355,49 @@ function lc_validate_user_session($userId, $conn) {
     }
     $deviceToken = lc_get_device_token_cookie();
     if (!$deviceToken) {
-        lc_revoke_session_by_id((int) $row['id'], $conn);
         return false;
     }
     $deviceHash = lc_hash_token($deviceToken);
     if (!$deviceHash) {
-        lc_revoke_session_by_id((int) $row['id'], $conn);
-        return false;
-    }
-    $currentSessionId = session_id();
-    $storedSessionId = (string) ($row['php_session_id'] ?? '');
-    if ($storedSessionId === '' || $currentSessionId === '' || !hash_equals($storedSessionId, $currentSessionId)) {
-        lc_revoke_session_by_id((int) $row['id'], $conn);
         return false;
     }
     $storedDeviceHash = (string) ($row['device_token_hash'] ?? '');
     if ($storedDeviceHash === '' || !hash_equals($storedDeviceHash, $deviceHash)) {
-        lc_revoke_session_by_id((int) $row['id'], $conn);
         return false;
     }
     $storedUa = (string) ($row['user_agent'] ?? '');
     $currentUa = substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 255);
-    if ($storedUa !== '' && !hash_equals($storedUa, $currentUa)) {
-        lc_revoke_session_by_id((int) $row['id'], $conn);
+    // Allow silent minor browser updates without logging the device out.
+    if ($storedUa !== '' && $currentUa !== '' && lc_ua_family($storedUa) !== lc_ua_family($currentUa)) {
         return false;
     }
     $now = time();
-    $createdAt = !empty($row['created_at']) ? strtotime($row['created_at']) : 0;
-    $rotate = $createdAt && ($now - $createdAt) > (86400 * 7);
-    if ($rotate) {
-        $newToken = lc_generate_session_token();
-        $newHash = lc_hash_token($newToken);
-        $update = $conn->prepare(
-            "UPDATE user_sessions SET session_token_hash = ?, last_active = NOW() WHERE id = ?"
+    $lastActive = !empty($row['last_active']) ? strtotime($row['last_active']) : 0;
+    $currentSessionId = session_id();
+    $storedSessionId = (string) ($row['php_session_id'] ?? '');
+    if ($currentSessionId !== '' && !hash_equals($storedSessionId, $currentSessionId)) {
+        $upd = $conn->prepare(
+            "UPDATE user_sessions SET php_session_id = ?, user_agent = ?, last_active = NOW() WHERE id = ?"
         );
-        $update->bind_param("si", $newHash, $row['id']);
-        $update->execute();
-        lc_set_session_cookie($newToken);
-    } else {
+        if ($upd) {
+            $sid = (int) $row['id'];
+            $upd->bind_param("ssi", $currentSessionId, $currentUa, $sid);
+            $upd->execute();
+        }
+    } elseif (!$lastActive || ($now - $lastActive) > 60) {
         $touch = $conn->prepare("UPDATE user_sessions SET last_active = NOW() WHERE id = ?");
-        $touch->bind_param("i", $row['id']);
-        $touch->execute();
+        if ($touch) {
+            $sid = (int) $row['id'];
+            $touch->bind_param("i", $sid);
+            $touch->execute();
+        }
     }
+    // Keep sliding cookies alive for 365 days without racing token rotation across tabs/workers.
+    if (!$lastActive || ($now - $lastActive) > 3600) {
+        lc_set_session_cookie($token);
+        lc_set_device_token_cookie($deviceToken);
+    }
+    lc_refresh_php_session_cookie();
     return true;
 }
 

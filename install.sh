@@ -173,13 +173,17 @@ define('APP_ENC_KEY', '${APP_ENC_KEY}');
 // Set Timezone
 date_default_timezone_set('UTC');
 
-// Session Security & Cookie Configuration
+// Session Security & Cookie Configuration (365-day persistent device session)
+\$lcSessionLifetime = 86400 * 365;
 \$cookieSecure = (!empty(\$_SERVER['HTTPS']) && \$_SERVER['HTTPS'] !== 'off') || (!empty(\$_SERVER['SERVER_PORT']) && (int) \$_SERVER['SERVER_PORT'] === 443);
 \$cookieParams = session_get_cookie_params();
+\$cookieParams['lifetime'] = \$lcSessionLifetime;
 \$cookieParams['secure'] = \$cookieSecure;
 \$cookieParams['httponly'] = true;
 \$cookieParams['samesite'] = 'Lax';
 session_set_cookie_params(\$cookieParams);
+ini_set('session.gc_maxlifetime', (string) \$lcSessionLifetime);
+ini_set('session.cookie_lifetime', (string) \$lcSessionLifetime);
 ini_set('session.cookie_httponly', '1');
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.cookie_secure', \$cookieSecure ? '1' : '0');

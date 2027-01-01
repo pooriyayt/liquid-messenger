@@ -119,6 +119,18 @@ export function parseDbTimestamp(raw?: string | number | null, unixOverride?: st
   return hasTz ? Math.floor(parsed / 1000) : Math.floor(parsed / 1000) - getServerTimeOffset();
 }
 
+export function avatarIdForPic(prefix: string, peerId: string, pic?: string | null): string {
+  const clean = String(pic || '').replace(/[^a-zA-Z0-9]/g, '');
+  if (!clean) return `${prefix}_${peerId}`;
+  // Short deterministic version suffix so newly uploaded avatars immediately bypass cache
+  let h = 2166136261;
+  for (let i = 0; i < clean.length; i++) {
+    h ^= clean.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${prefix}_${peerId}_${(h >>> 0).toString(36)}`;
+}
+
 export function avatarUrlForPic(pic?: string | null): string | undefined {
   if (!pic) return undefined;
   const clean = String(pic).trim();
@@ -198,9 +210,10 @@ export function mapUser(row: any, currentUserId: number): { user: ApiUser; statu
   // Personal contact photo (visible strictly to the owner) overrides user's public photo
   let avatarPhotoId: string | undefined;
   const personalPic = !isSelf && row.personal_avatar_url ? avatarUrlForPic(row.personal_avatar_url) : undefined;
+  const rawPic = personalPic ? row.personal_avatar_url : row.profile_pic;
   const picPath = personalPic || (!row.profile_pic_hidden ? avatarUrlForPic(row.profile_pic) : undefined);
   if (picPath) {
-    avatarPhotoId = personalPic ? `lc_pav_${id}` : `lc_av_${id}`;
+    avatarPhotoId = avatarIdForPic(personalPic ? 'lc_pav' : 'lc_av', id, rawPic);
     registerMediaUrl(`avatar${id}`, picPath, 'image/jpeg');
     registerMediaUrl(`photo${avatarPhotoId}`, picPath, 'image/jpeg');
   }
@@ -327,11 +340,13 @@ export function mapChat(row: any, currentUserId: number): ApiChat {
     const gid = Number(row.group_id || row.id);
     const id = groupPeerId(gid);
     const safeUsername = sanitizePublicUsername(row.group_username || row.username);
-    const picPath = avatarUrlForPic(row.group_pic || row.profile_pic);
+    const rawGroupPic = row.group_pic || row.profile_pic;
+    const picPath = avatarUrlForPic(rawGroupPic);
     let avatarPhotoId: string | undefined;
     if (picPath) {
-      avatarPhotoId = `lc_av_${id}`;
+      avatarPhotoId = avatarIdForPic('lc_av', id, rawGroupPic);
       registerMediaUrl(`avatar${id}`, picPath, 'image/jpeg');
+      registerMediaUrl(`photo${avatarPhotoId}`, picPath, 'image/jpeg');
     }
     const role = row.group_role || row.role || row.my_role;
     const isOwner = role === 'owner' || Number(row.creator_id || row.created_by) === currentUserId;
@@ -360,11 +375,13 @@ export function mapChat(row: any, currentUserId: number): ApiChat {
     const cid = Number(row.channel_id || row.id);
     const id = channelPeerId(cid);
     const safeUsername = sanitizePublicUsername(row.channel_username || row.username);
-    const picPath = avatarUrlForPic(row.channel_pic || row.profile_pic);
+    const rawChannelPic = row.channel_pic || row.profile_pic;
+    const picPath = avatarUrlForPic(rawChannelPic);
     let avatarPhotoId: string | undefined;
     if (picPath) {
-      avatarPhotoId = `lc_av_${id}`;
+      avatarPhotoId = avatarIdForPic('lc_av', id, rawChannelPic);
       registerMediaUrl(`avatar${id}`, picPath, 'image/jpeg');
+      registerMediaUrl(`photo${avatarPhotoId}`, picPath, 'image/jpeg');
     }
     const role = row.channel_role || row.role || row.my_role;
     const isOwner = role === 'owner' || Number(row.creator_id || row.created_by) === currentUserId;

@@ -161,12 +161,18 @@ class Auth {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
+        global $conn;
         if (!isset($_SESSION['user_id'])) {
+            if ($conn && $conn instanceof mysqli && lc_restore_user_session($conn)) {
+                return true;
+            }
             return false;
         }
-        global $conn;
         if ($conn && $conn instanceof mysqli) {
             if (!lc_validate_user_session((int) $_SESSION['user_id'], $conn)) {
+                if (lc_restore_user_session($conn)) {
+                    return true;
+                }
                 lc_clear_auth_cookies();
                 lc_destroy_local_session();
                 return false;
@@ -184,16 +190,20 @@ class Auth {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
+        global $conn;
         if (!isset($_SESSION['user_id'])) {
-            return null;
+            if (!$conn || !($conn instanceof mysqli) || !lc_restore_user_session($conn)) {
+                return null;
+            }
         }
         
-        global $conn;
         if ($conn && $conn instanceof mysqli) {
             if (!lc_validate_user_session((int) $_SESSION['user_id'], $conn)) {
-                lc_clear_auth_cookies();
-                lc_destroy_local_session();
-                return null;
+                if (!lc_restore_user_session($conn)) {
+                    lc_clear_auth_cookies();
+                    lc_destroy_local_session();
+                    return null;
+                }
             }
         }
         

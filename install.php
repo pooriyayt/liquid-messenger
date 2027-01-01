@@ -265,13 +265,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$isLocked) {
                                 "define('APP_ENC_KEY', '" . $appEncKey . "');\n\n" .
                                 "// Set Timezone\n" .
                                 "date_default_timezone_set('UTC');\n\n" .
-                                "// Session Security & Cookie Configuration\n" .
+                                "// Session Security & Cookie Configuration (365-day persistent device session)\n" .
+                                "\$lcSessionLifetime = 86400 * 365;\n" .
                                 "\$cookieSecure = (!empty(\$_SERVER['HTTPS']) && \$_SERVER['HTTPS'] !== 'off') || (!empty(\$_SERVER['SERVER_PORT']) && (int) \$_SERVER['SERVER_PORT'] === 443);\n" .
                                 "\$cookieParams = session_get_cookie_params();\n" .
+                                "\$cookieParams['lifetime'] = \$lcSessionLifetime;\n" .
                                 "\$cookieParams['secure'] = \$cookieSecure;\n" .
                                 "\$cookieParams['httponly'] = true;\n" .
                                 "\$cookieParams['samesite'] = 'Lax';\n" .
                                 "session_set_cookie_params(\$cookieParams);\n" .
+                                "ini_set('session.gc_maxlifetime', (string) \$lcSessionLifetime);\n" .
+                                "ini_set('session.cookie_lifetime', (string) \$lcSessionLifetime);\n" .
                                 "ini_set('session.cookie_httponly', '1');\n" .
                                 "ini_set('session.cookie_samesite', 'Lax');\n" .
                                 "ini_set('session.cookie_secure', \$cookieSecure ? '1' : '0');\n" .

@@ -282,7 +282,7 @@ try {
         foreach (['group', 'channel'] as $k) {
             $policy = $k === 'group' ? 'join_policy' : 'visibility';
             $rs = kq(
-                "SELECT a.{$k}_id AS id,a.{$k}_name AS title,a.{$k}_username AS username,a.$policy AS policy,b.role
+                "SELECT a.{$k}_id AS id,a.{$k}_name AS title,a.{$k}_username AS username,a.{$k}_pic AS pic,a.$policy AS policy,b.role
                  FROM `{$k}s` a
                  LEFT JOIN {$k}_members b ON b.{$k}_id=a.{$k}_id AND b.user_id=?
                  WHERE (b.role IS NOT NULL OR a.$policy IN ('public','open','approval'))
@@ -317,8 +317,8 @@ try {
     $inTx = true;
     $conn->begin_transaction();
     $selectCols = $group
-        ? "{$kind}_name AS title,{$kind}_description AS about,{$unameCol} AS username,created_by,created_at,$policy AS policy,content_protection AS protect,lc_forum,slow_mode_seconds AS slow,default_send_messages,default_send_media,default_pin_messages,default_add_users,default_change_info"
-        : "{$kind}_name AS title,{$kind}_description AS about,{$unameCol} AS username,created_by,created_at,$policy AS policy,content_protection AS protect,join_request";
+        ? "{$kind}_name AS title,{$kind}_description AS about,{$unameCol} AS username,{$kind}_pic AS pic,created_by,created_at,$policy AS policy,content_protection AS protect,lc_forum,slow_mode_seconds AS slow,default_send_messages,default_send_media,default_pin_messages,default_add_users,default_change_info"
+        : "{$kind}_name AS title,{$kind}_description AS about,{$unameCol} AS username,{$kind}_pic AS pic,created_by,created_at,$policy AS policy,content_protection AS protect,join_request";
     $info = kq("SELECT $selectCols FROM `{$kind}s` WHERE $field=? FOR UPDATE", $id)->fetch_assoc();
     requireK($info, 'Chat not found');
     $p = $group ? Chat::getGroupPermissions($id, $who, $conn) : Chat::getChannelPermissions($id, $who, $conn);
@@ -338,6 +338,7 @@ try {
                 'title' => $info['title'],
                 'about' => $info['about'] ?? '',
                 'username' => $info['username'] ?? '',
+                'pic' => $info['pic'] ?? '',
                 'lc_forum' => (int)($info['lc_forum'] ?? 0),
                 'created_by' => (int) $info['created_by'],
                 'created_at' => $info['created_at'],
@@ -436,6 +437,7 @@ try {
                 'title' => $info['title'],
                 'about' => $info['about'] ?? '',
                 'username' => $info['username'] ?? '',
+                'pic' => $info['pic'] ?? '',
                 'lc_forum' => (int)($info['lc_forum'] ?? 0),
                 'created_by' => (int) $info['created_by'],
                 'created_at' => $info['created_at'],
@@ -471,6 +473,44 @@ try {
         kq("DELETE FROM `{$kind}s` WHERE $field=?", $id);
         $conn->commit();
         kok(['deleted' => true]);
+    }
+
+    if ($op === 'set_photo') {
+        requireK($canEdit, 'Not permitted to change chat photo');
+        $defaultPic = $group ? 'default_group.png' : 'default_channel.png';
+        if (!empty($input['remove'])) {
+            kq("UPDATE `{$kind}s` SET {$kind}_pic=? WHERE $field=?", $defaultPic, $id);
+            $conn->commit();
+            kok(['pic' => $defaultPic, 'image_url' => '']);
+        }
+        requireK(isset($_FILES['chat_pic']) && $_FILES['chat_pic']['error'] === UPLOAD_ERR_OK, 'No image uploaded');
+        $maxBytes = defined('MAX_UPLOAD_BYTES') ? MAX_UPLOAD_BYTES : (100 * 1024 * 1024);
+        requireK($_FILES['chat_pic']['size'] <= $maxBytes, 'Image file too large');
+        $tmpName = $_FILES['chat_pic']['tmp_name'];
+        $imgInfo = @getimagesize($tmpName);
+        requireK($imgInfo !== false, 'Invalid or corrupt image file');
+        $mimeToExt = [
+            'image/jpeg' => 'jpg',
+            'image/jpg' => 'jpg',
+            'image/png' => 'png',
+            'image/gif' => 'gif',
+            'image/webp' => 'webp',
+        ];
+        $allowedExts = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+        $ext = strtolower(pathinfo((string) ($_FILES['chat_pic']['name'] ?? ''), PATHINFO_EXTENSION));
+        if (!in_array($ext, $allowedExts, true)) {
+            $ext = $mimeToExt[strtolower((string) ($imgInfo['mime'] ?? ''))] ?? '';
+        }
+        requireK(in_array($ext, $allowedExts, true), 'Invalid image format (JPG, PNG, GIF, WEBP only)');
+        $targetDir = IMAGE_UPLOAD_DIR;
+        if (!is_dir($targetDir)) {
+            @mkdir($targetDir, 0755, true);
+        }
+        $newFilename = ($group ? 'grp_' : 'chn_') . time() . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
+        requireK(move_uploaded_file($tmpName, $targetDir . $newFilename), 'Failed to save chat photo');
+        kq("UPDATE `{$kind}s` SET {$kind}_pic=? WHERE $field=?", $newFilename, $id);
+        $conn->commit();
+        kok(['pic' => $newFilename, 'image_url' => 'uploads/images/' . $newFilename]);
     }
 
     if ($op === 'save' && $canEdit) {
