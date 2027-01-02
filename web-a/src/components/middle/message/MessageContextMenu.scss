@@ -7,6 +7,7 @@
 
   &_items {
     overflow: auto;
+    max-height: inherit;
     overscroll-behavior: contain;
     padding: 0.5rem 0;
   }
@@ -16,7 +17,7 @@
   }
 
   .bubble {
-    overflow: initial;
+    overflow: visible !important;
     display: flex;
     flex-direction: column;
     padding: 0 !important;

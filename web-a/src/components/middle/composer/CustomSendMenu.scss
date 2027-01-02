@@ -21,10 +21,11 @@
 
   .bubble {
     width: 16rem;
+    overflow: visible !important;
   }
 
   &.with-effects .bubble {
-    overflow: initial;
+    overflow: visible !important;
     background: none !important;
     backdrop-filter: none !important;
     box-shadow: none !important;
